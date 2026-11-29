@@ -10,7 +10,13 @@ original_validation: native Orca terminal + Windows and Linux CLI version readba
 Independent_Review: NOT_RUN
 Product_adoption: NONE
 
-## Current operative checkpoint — 2026-11-27
+## Current operative checkpoint — 2026-11-29
+
+- **Orca default migration PASS**: Developer selected canonical OpenCode and disabled legacy agent. Signed installed Orca v1.4.281 (same signer and wrapper) and ready runtime `a1b8a299-2f5b-437b-bc3c-d4f53ef6f231` verified. Native [agent readback](https://github.com/mauedgar/ts-execution-transport/blob/69d3e9fdd821ac72252be4630b571189fd73938d/results/TS-EE-005-ORCA-DEFAULT-V14281-READBACK-20261129-001/TERMINAL.md) lists `opencode.default=true`, `codex.default=false`, no `opencode2` enabled. This supersedes all historical stale-default statements below; it does not delete aliases or prove historical session custody. No reinstall or blanket E7 requalification.
+- **Neutral WSL current read-only preflight PASS**: active signed WSL, Ubuntu-24.04, UID1000, trusted anchors and exact target absence [receipt](https://github.com/mauedgar/ts-execution-transport/blob/66f19a71a962afcfd624ec684f723ac479e6d8c4/results/TS-EE-005-ORCA-WSL-NEUTRAL-CURRENT-OBSERVATION-20261129-001/TERMINAL.md). No create/register/lease effect. Next use distinct guarded create-only action and supported folder registration, with exact current preconditions and qualified owner route. Historical failure remains evidence; no Product paths modified.
+- **Remaining operational gates**: historical alias/session ownership, neutral WSL workspace and lease, Desktop host admission; see [current operational guide](https://github.com/mauedgar/ts-execution-lab/blob/ef6d7d610df49f9412235f5f079bf202d26b61b9/docs/stations/TS-EE-INFRASTRUCTURE-OPERATIONS.md). Product_effect NONE.
+
+## Historical checkpoint — 2026-11-27 (superseded current-state observations; retained evidence)
 
 This checkpoint supersedes historical pending E7/MAT-XFORM statements, not the original evidence or authority boundaries.
 
