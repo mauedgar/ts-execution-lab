@@ -12,8 +12,10 @@ const attempt='TS-RS012-KERNEL-EDGE-20261129-001-A001';
 const hex=b=>"decode('"+Buffer.from(b).toString('hex')+"','hex')";
 const txt=s=>"convert_from("+hex(Buffer.from(s,'utf8'))+",'UTF8')";
 const rev=n=>{assert.ok(Number.isSafeInteger(n)&&n>=0);return String(n);};
-const guard="DO $$ BEGIN IF current_database() <> 'rs012_edge_fixture' OR current_user <> 'rs012_fixture' OR current_setting('server_version_num') <> '160015' OR inet_server_addr() <> '127.0.0.1'::inet OR shobj_description((SELECT oid FROM pg_database WHERE datname=current_database()),'pg_database') IS DISTINCT FROM '"+attempt+"' THEN RAISE EXCEPTION 'DISPOSABLE_TARGET_NOT_ADMITTED'; END IF; END $$;";
+const guard="DO $$ BEGIN IF current_database() <> 'rs012_edge_fixture' OR current_user <> 'rs012_fixture' OR current_setting('server_version_num') <> '160015' OR inet_server_addr() IS DISTINCT FROM '127.0.0.1'::inet OR shobj_description((SELECT oid FROM pg_database WHERE datname=current_database()),'pg_database') IS DISTINCT FROM '"+attempt+"' THEN RAISE EXCEPTION 'DISPOSABLE_TARGET_NOT_ADMITTED'; END IF; END $$;";
 async function sql(query,{write=false}={}){
+  // Source-only candidate: no executable native admission exists yet.
+  assert.fail('UNBOUND_NO_DISPATCH: freeze a separately admitted native successor');
   assert.equal(process.env.RS012_NATIVE_ADMISSION,attempt);
   assert.ok(process.env.RS012_FIXTURE_PASSWORD,'fixture-only password required');
   // Fixed loopback endpoint; no ambient libpq configuration, secrets, or shell.
