@@ -7,7 +7,7 @@ const crypto = require('node:crypto');
 const manifest = require('./manifest.json');
 const sha = x => crypto.createHash('sha256').update(x).digest('hex');
 function verifyReference() {
-  assert.match(process.versions.node, /^22\./);
+  assert.equal(process.versions.node, '22.23.3');
   for (const [name, oid] of Object.entries(manifest.source_blobs)) {
     const bytes = fs.readFileSync(path.join(__dirname, 'reference', name));
     const actual = crypto.createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex');
@@ -83,6 +83,8 @@ const fixtures = [
   ['K14','addObligations',[tc,[{id:'late'}],auth.id],'INVALID_TRANSITION'],
   ['K14','transition',['TaskCycle',tc,'ACTIVE'],'INVALID_TRANSITION']
 ];
+function freeze(x) { if(x&&typeof x==='object'){for(const v of Object.values(x))freeze(v);Object.freeze(x);}return x; }
+freeze(fixtures);
 function apply(store, fixture, rev) {
   const [,method,args,expectedError] = fixture;
   const before = capture(store);
@@ -101,7 +103,11 @@ function prepare(snap,fixture,rev) {
   return scratch(store=>{
     load(store,snap);
     const outcome=apply(store,fixture,rev);
-    return {outcome,snap:capture(store),render:kernel.render(store)};
+    const beforeRender=capture(store);
+    const render=kernel.render(store);
+    assert.equal(kernel.render(store),render);
+    assert.deepEqual(capture(store),beforeRender);
+    return {outcome,snap:beforeRender,render};
   });
 }
 function initial() { return scratch(store=>{store.initialize();return capture(store);}); }

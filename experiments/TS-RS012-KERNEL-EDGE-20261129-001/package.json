@@ -7,8 +7,7 @@
     "node": ">=22 <23"
   },
   "scripts": {
-    "test:source": "node --test fixture.test.cjs",
-    "test:native": "node --test native.test.cjs"
+    "test:source": "node --test fixture.test.cjs native.test.cjs"
   },
   "dependencies": {
     "zod": "4.6.7"

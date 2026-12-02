@@ -1,12 +1,12 @@
-name: TS RS012 D07 canonical JS edge A001 SOURCE ONLY
+name: TS RS012 D07 source repair 20261202
 on:
   push:
     branches:
-      - ee/rs012-kernel-edge-20261129-001
+      - ee/rs012-kernel-edge-repair-20261202-001
 permissions:
   contents: read
 concurrency:
-  group: ts-rs012-kernel-edge-20261129-001-source
+  group: ts-rs012-d07-source-repair-20261202
   cancel-in-progress: false
 jobs:
   source-only:
@@ -24,7 +24,7 @@ jobs:
         with:
           node-version: '22.23.3'
           package-manager-cache: false
-      - name: Verify frozen source identity and fail-closed native guard
+      - name: Exact checkout and no native binding
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -32,21 +32,20 @@ jobs:
           test "$(git hash-object reference/index.js)" = '0219b92e5f546407a6060a6dc449865c14c7f144'
           test "$(git hash-object reference/store.js)" = 'f80d7cfe2bc9cd228cb6e3ca817c2e8802e74c8a'
           test "$(git hash-object reference/contracts.js)" = '5d2d3a8a24ebc17339675e0c801595956e0cd353'
-          grep -F "assert.fail('UNBOUND_NO_DISPATCH:" edge.cjs
-          node --version
-          node --check fixture.cjs
+          node --check intent.cjs
           node --check edge.cjs
-          node --check native.test.cjs
+          grep -F 'UNBOUND_NO_DISPATCH' edge.cjs
           npm ci --ignore-scripts --no-audit --no-fund
-      - name: Canonical source-only trace comparison, no PG
+      - name: Source adversarial tests, no SQL
         run: |
           set -euo pipefail
           mkdir source-evidence
           npm run test:source | tee source-evidence/TEST.txt
-          node -e "const fs=require('node:fs');const m=require('./manifest.json');fs.writeFileSync('source-evidence/RECEIPT.json',JSON.stringify({attempt:'TS-RS012-KERNEL-EDGE-20261129-001-SOURCE-CI001',head:process.env.GITHUB_SHA,run_id:process.env.GITHUB_RUN_ID,run_attempt:process.env.GITHUB_RUN_ATTEMPT,node:process.version,product:m.product_commit,status:'SOURCE_ONLY_PASS',native:'NOT_DISPATCHED',Product_effect:'NONE'},null,2)+'\\n')"
-      - uses: actions/upload-artifact@v4
+          node -e "const fs=require('node:fs');fs.writeFileSync('source-evidence/RECEIPT.json',JSON.stringify({attempt:'TS-RS012-D07-REPAIR-20261202-SOURCE-CI001',head:process.env.GITHUB_SHA,run_id:process.env.GITHUB_RUN_ID,run_attempt:process.env.GITHUB_RUN_ATTEMPT,node:process.version,status:'SOURCE_ONLY_PASS',native:'NOT_DISPATCHED',Product_effect:'NONE'},null,2)+'\\n')"
+          git rev-parse 'HEAD^{tree}' > source-evidence/TREE.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: rs012-d07-source-ci001
+          name: rs012-d07-repair-source-ci001
           path: experiments/TS-RS012-KERNEL-EDGE-20261129-001/source-evidence/
           retention-days: 7

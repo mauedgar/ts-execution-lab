@@ -1,5 +1,5 @@
 {
-  "classification": "NONPRODUCT_REFERENCE_FIXTURE",
+  "classification": "NONPRODUCT_SOURCE_REPAIR",
   "product_commit": "26509b74d50207bb247dcc9bdb929a63f5451e88",
   "product_tree": "eecf5c4e52b8ca511d45ecebd9495ffb051997ac",
   "source_blobs": {
@@ -19,6 +19,9 @@
   },
   "ddl_source_blob": "3b1604bd7aca0f7cf6c8db84fa615913fa39e9f0",
   "ddl_source_ref": "b451fe41b789a02e56cb5896b9db669467c52bfa",
-  "attempt": "TS-RS012-KERNEL-EDGE-20261129-001-A001",
-  "target": "DISPOSABLE_PG16_15_ONLY"
+  "attempt": "TS-RS012-KERNEL-EDGE-REPAIR-20261202-001-A001",
+  "target": "DISPOSABLE_PG16_15_ONLY",
+  "predecessor": "16a3f2b5b0099b6bb11214c20132bbb86a1e313e",
+  "native_admission": "UNBOUND_NO_DISPATCH",
+  "fixture_clock": "2026-11-29T00:00:00.000Z"
 }
