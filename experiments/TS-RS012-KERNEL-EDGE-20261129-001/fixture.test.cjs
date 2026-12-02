@@ -69,3 +69,19 @@ test('source-only effect model never retries unknown or contradictory reply',()=
   assert.throws(()=>nativeDispatch(),/UNBOUND_NO_DISPATCH/);
 }));
 test('async read cannot satisfy synchronous consumer',()=>{assert.throws(()=>kernel.render({read:async()=>({state:{revision:0}})}),TypeError);});
+
+test('controlled isolated intent reservation is create-only and readback verified',()=>fixed(()=>{
+  const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{reserve}=require('./journal.cjs');
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'rs012-source-journal-'));
+  try{
+    const root=fs.realpathSync(home),record=ledger()[0],r=reserve(root,record);
+    assert.equal(r.bytes,Buffer.byteLength(record));assert.equal(r.sha256,sha(Buffer.from(record)));
+    assert.equal(fs.readFileSync(r.file,'utf8'),record);
+    assert.throws(()=>reserve(root,record),e=>e.code==='EEXIST');
+    assert.equal(fs.readFileSync(r.file,'utf8'),record);
+    const second=ledger()[1],other=path.join(root,validate(second).receipt.id+'.intent.json');
+    fs.symlinkSync(r.file,other);
+    assert.throws(()=>reserve(root,second),e=>e.code==='EEXIST');
+    assert.equal(fs.readFileSync(r.file,'utf8'),record);
+  }finally{fs.rmSync(home,{recursive:true,force:true});}
+}));
