@@ -38,7 +38,8 @@ function build(before,index){
 }
 function validate(record){
   const r=parse(record,LIMIT.intent);keys(r,['command','before','after','line','payload','receipt']);
-  assert.equal(record,build(decode(r.before),r.command.index),'intent mismatch');return r;
+  assert.equal(record,build(decode(r.before),r.command.index),'intent mismatch');
+  assert.equal(ledger()[r.before.revision],record,'intent outside frozen expected sequence');return r;
 }
 // Immutable fixture-specific expected history, never derived from an observed receipt.
 // Built once from frozen commands and canonical JS at the exact fixed clock.
