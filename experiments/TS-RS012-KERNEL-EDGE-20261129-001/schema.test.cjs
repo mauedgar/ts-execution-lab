@@ -5,7 +5,9 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {test}=require('node:test');
 test('DDL has exactly the three intended tables and complete receipt constraints',()=>{
-  const s=fs.readFileSync(path.join(__dirname,'schema.sql'),'utf8');
+  const raw=fs.readFileSync(path.join(__dirname,'schema.sql'),'utf8');
+  // Fixture DDL uses full-line comments only. Ignore those, not executable lines.
+  const s=raw.split('\n').filter(line=>!line.trimStart().startsWith('--')).join('\n');
   const ns='ts_rs012_edge_20261202_001';
   assert.deepEqual([...s.matchAll(/^CREATE TABLE ([^ ]+) \($/gm)].map(x=>x[1]),['head','events','receipts'].map(n=>ns+'.'+n));
   assert.equal((s.match(/^CREATE SCHEMA /gm)||[]).length,1);
