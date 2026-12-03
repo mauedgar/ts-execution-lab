@@ -1,0 +1,24 @@
+{
+  "classification": "NONPRODUCT_REFERENCE_FIXTURE",
+  "product_commit": "26509b74d50207bb247dcc9bdb929a63f5451e88",
+  "product_tree": "eecf5c4e52b8ca511d45ecebd9495ffb051997ac",
+  "source_blobs": {
+    "index.js": "0219b92e5f546407a6060a6dc449865c14c7f144",
+    "contracts.js": "5d2d3a8a24ebc17339675e0c801595956e0cd353",
+    "store.js": "f80d7cfe2bc9cd228cb6e3ca817c2e8802e74c8a"
+  },
+  "product_lock_blob": "d28f4b87bbcca6821c943701a21fcd021b70a77c",
+  "zod": {
+    "version": "4.6.7",
+    "resolved": "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz",
+    "integrity": "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==",
+    "license": "MIT",
+    "funding": {
+      "url": "https://github.com/sponsors/colinhacks"
+    }
+  },
+  "ddl_source_blob": "3b1604bd7aca0f7cf6c8db84fa615913fa39e9f0",
+  "ddl_source_ref": "b451fe41b789a02e56cb5896b9db669467c52bfa",
+  "attempt": "TS-RS012-KERNEL-EDGE-20261129-001-A001",
+  "target": "DISPOSABLE_PG16_15_ONLY"
+}
