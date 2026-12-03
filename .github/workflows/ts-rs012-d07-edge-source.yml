@@ -1,0 +1,52 @@
+name: TS RS012 D07 DDL regression correction 20261203
+on:
+  push:
+    branches:
+      - ee/rs012-kernel-edge-repair-20261202-001
+permissions:
+  contents: read
+concurrency:
+  group: ts-rs012-d07-source-repair-20261202
+  cancel-in-progress: false
+jobs:
+  source-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    defaults:
+      run:
+        shell: bash
+        working-directory: experiments/TS-RS012-KERNEL-EDGE-20261129-001
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: '22.23.3'
+          package-manager-cache: false
+      - name: Exact checkout and no native binding
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse 'HEAD^{tree}'
+          test "$(git hash-object reference/index.js)" = '0219b92e5f546407a6060a6dc449865c14c7f144'
+          test "$(git hash-object reference/store.js)" = 'f80d7cfe2bc9cd228cb6e3ca817c2e8802e74c8a'
+          test "$(git hash-object reference/contracts.js)" = '5d2d3a8a24ebc17339675e0c801595956e0cd353'
+          node --check intent.cjs
+          node --check edge.cjs
+          grep -F 'UNBOUND_NO_DISPATCH' edge.cjs
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Source adversarial tests, no SQL
+        run: |
+          set -euo pipefail
+          mkdir source-evidence
+          node --test schema.test.cjs | tee source-evidence/DDL.txt
+          npm run test:source | tee source-evidence/TEST.txt
+          node -e "const fs=require('node:fs');fs.writeFileSync('source-evidence/RECEIPT.json',JSON.stringify({attempt:'TS-RS012-D07-DDL-REGRESSION-20261203-SOURCE-CI003',head:process.env.GITHUB_SHA,run_id:process.env.GITHUB_RUN_ID,run_attempt:process.env.GITHUB_RUN_ATTEMPT,node:process.version,status:'SOURCE_ONLY_PASS',native:'NOT_DISPATCHED',Product_effect:'NONE'},null,2)+'\\n')"
+          git rev-parse 'HEAD^{tree}' > source-evidence/TREE.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rs012-d07-ddl-regression-source-ci003
+          path: experiments/TS-RS012-KERNEL-EDGE-20261129-001/source-evidence/
+          retention-days: 7
