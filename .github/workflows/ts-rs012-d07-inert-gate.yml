@@ -1,0 +1,31 @@
+name: TS RS012 D07 inert provider gate qualification
+on:
+  push:
+    branches:
+      - ee/rs012-d07-native-gate-20261204-001
+    paths:
+      - .github/ts-ee-original-dispatch/TS-RS012-D07-INERT-GATE-20261204-001.json
+permissions: {}
+concurrency:
+  group: ts-rs012-d07-inert-gate-20261204
+  cancel-in-progress: false
+jobs:
+  inert-observation:
+    if: github.event_name == 'push' && github.run_attempt == '1' && github.repository_id == '1408748546' && github.actor_id == '54420195' && github.ref == 'refs/heads/ee/rs012-d07-native-gate-20261204-001'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    environment: ts-rs012-d07-inert-gate
+    steps:
+      - name: Record inert job entry only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_REPOSITORY_ID" = 1408748546
+          test "$GITHUB_ACTOR_ID" = 54420195
+          test "$GITHUB_REF" = refs/heads/ee/rs012-d07-native-gate-20261204-001
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          printf 'INERT_JOB_ENTRY run=%s attempt=%s head=%s actor_id=%s repository_id=%s job=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$GITHUB_ACTOR_ID" "$GITHUB_REPOSITORY_ID" "$GITHUB_JOB"
+          printf 'PG_NOT_STARTED NATIVE_NOT_ADMITTED PRODUCT_EFFECT_NONE\n'
