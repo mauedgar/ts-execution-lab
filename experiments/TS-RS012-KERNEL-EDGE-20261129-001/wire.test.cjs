@@ -41,3 +41,8 @@ test('every receipt field substitution rejected by complete expected-history ver
     x[6][0][k]=replacements[k];assert.throws(()=>decodeObservation(bytes(x)));
   }
 }));
+
+test('literal exact 83-array boundary passes preparse and fails tuple shape',()=>fixed(()=>{
+  const s='['+Array(82).fill('[]').join(',')+']\n';
+  assert.throws(()=>decodeObservation(Buffer.from(s)),/unexpected tuple shape/);
+}));
