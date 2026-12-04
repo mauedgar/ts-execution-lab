@@ -28,7 +28,7 @@ test('pre-parse depth, array count and field-string budget independent literal n
   assert.throws(()=>decodeObservation(Buffer.from('['+Array(3+2*LIMIT.steps).fill('[]').join(',')+']\n')),/wire array count limit/);
   for(const s of ['["fixture- 0"]','["fixture-\t0"]','["[0]"]','["a,b"]'])
     assert.throws(()=>decodeObservation(Buffer.from(s+'\n')),/wire string alphabet/);
-  for(const s of ['["abc]','[0',']'])
+  for(const s of ['["abc','[0',']'])
     assert.throws(()=>decodeObservation(Buffer.from(s+'\n')),/wire (?:lexical|bracket) balance/);
   // A literal maximum-depth tuple and ASCII whitespace are structurally valid;
   // missing actual fixture fields still fail downstream, not as a depth violation.

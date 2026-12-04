@@ -13,3 +13,5 @@ Separate candidate after frozen PR90 CI003, no modification or replay of PR90. w
 
 ## Parser envelope successor (2026-12-04)
 Distinct source-only delta after PR91 IR001 (0F4A). Adds preparse nesting <=3 and array count <=3+2*LIMIT.steps with restricted ASCII field strings, plus independent malformed literals and each receipt-field substitution. No server resource guarantee, no actual PostgreSQL/psql output or SQL invocation. The source query and existing decoder verification stay unchanged otherwise. F03/native F04, PR90 S01 and external one-shot admission remain HOLD. New CI runs only the two new source tests, prior 4/4 preserved. No Product effect.
+
+CI001 original run 47258188130 attempt1 at c4a23a64f19205d1d6b5f409432e761e1ffe6d00 failed 1/2: malformed string containing closing bracket correctly hit string alphabet before lexical balance; the test expected the wrong error. Correct only the test vector to an unterminated alphanumeric string. Preserve original failed attempt. CI002 distinct subject executes all six wire tests (including positives on the changed parser) for regression; not a replay of PR91 evidence. Native remains NOT_DISPATCHED.
