@@ -1,12 +1,12 @@
-name: TS RS012 D07 DDL regression correction 20261203
+name: TS RS012 D07 wire source 20261203
 on:
   push:
     branches:
-      - ee/rs012-kernel-edge-repair-20261202-001
+      - ee/rs012-d07-wire-source-20261203-001
 permissions:
   contents: read
 concurrency:
-  group: ts-rs012-d07-source-repair-20261202
+  group: ts-rs012-d07-wire-source-20261203
   cancel-in-progress: false
 jobs:
   source-only:
@@ -40,13 +40,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir source-evidence
-          node --test schema.test.cjs | tee source-evidence/DDL.txt
-          npm run test:source | tee source-evidence/TEST.txt
-          node -e "const fs=require('node:fs');fs.writeFileSync('source-evidence/RECEIPT.json',JSON.stringify({attempt:'TS-RS012-D07-DDL-REGRESSION-20261203-SOURCE-CI003',head:process.env.GITHUB_SHA,run_id:process.env.GITHUB_RUN_ID,run_attempt:process.env.GITHUB_RUN_ATTEMPT,node:process.version,status:'SOURCE_ONLY_PASS',native:'NOT_DISPATCHED',Product_effect:'NONE'},null,2)+'\\n')"
+          node --check wire.cjs
+          node --test wire.test.cjs | tee source-evidence/TEST.txt
+          node -e "const fs=require('node:fs');fs.writeFileSync('source-evidence/RECEIPT.json',JSON.stringify({attempt:'TS-RS012-D07-WIRE-20261203-SOURCE-CI001',head:process.env.GITHUB_SHA,run_id:process.env.GITHUB_RUN_ID,run_attempt:process.env.GITHUB_RUN_ATTEMPT,node:process.version,status:'SOURCE_ONLY_PASS',native:'NOT_DISPATCHED',Product_effect:'NONE'},null,2)+'\\n')"
           git rev-parse 'HEAD^{tree}' > source-evidence/TREE.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: rs012-d07-ddl-regression-source-ci003
+          name: rs012-d07-wire-source-ci001
           path: experiments/TS-RS012-KERNEL-EDGE-20261129-001/source-evidence/
           retention-days: 7
