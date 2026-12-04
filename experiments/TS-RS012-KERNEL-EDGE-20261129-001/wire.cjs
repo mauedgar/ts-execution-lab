@@ -12,6 +12,21 @@ const READ_SQL=`SELECT json_build_array(
  FROM ts_rs012_edge_20261202_001.receipts r WHERE r.scope=h.scope),'[]'::json))
  FROM ts_rs012_edge_20261202_001.head h WHERE h.scope='rs012-edge-repair-fixture';`;
 function tuple(x,n){assert.ok(Array.isArray(x)&&x.length===n,'unexpected tuple shape');return x;}
+// Grammar budget before JSON.parse/JSON.stringify: outer tuple, two history
+// arrays and at most LIMIT.steps tuples in each. All permitted field strings
+// contain only lowercase ASCII alphanumerics and hyphen (no escapes).
+function preflight(line){
+  let depth=0,arrays=0,inString=false;
+  for(const c of line){
+    if(c==='"'){inString=!inString;continue;}
+    if(inString){assert.match(c,/^[a-z0-9-]$/,'wire string alphabet');continue;}
+    if(c==='['){
+      assert.ok(++depth<=3,'wire nesting limit');
+      assert.ok(++arrays<=3+2*LIMIT.steps,'wire array count limit');
+    }else if(c===']'){assert.ok(--depth>=0,'wire bracket balance');}
+  }
+  assert.ok(!inString&&depth===0,'wire lexical balance');
+}
 function decodeObservation(stdout){
   // Expected psql unaligned/tuples-only framing: exactly one ASCII JSON line + LF.
   // Positional arrays avoid object-key ordering/duplicate-key ambiguities.
@@ -21,6 +36,7 @@ function decodeObservation(stdout){
   assert.ok(s.endsWith('\n')&&!s.slice(0,-1).includes('\n'),'one row with LF required');
   const line=s.slice(0,-1);
   assert.match(line,/^[\[\],":a-z0-9 \t-]+$/,'unexpected wire alphabet');
+  preflight(line);
   const value=JSON.parse(line);
   // Only JSON.stringify-equivalent lexemes, apart from spaces/tabs outside strings.
   // Reject numeric alternatives, escapes, object literals, extra rows and trailing text.
