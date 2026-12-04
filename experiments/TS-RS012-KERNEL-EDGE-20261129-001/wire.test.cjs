@@ -21,3 +21,23 @@ test('wire rejects missing, reordered, malformed or substituted history',()=>fix
 test('read query is fixed, ordered and only a source string',()=>{
   assert.match(READ_SQL,/^SELECT json_build_array/);assert.equal((READ_SQL.match(/;/g)||[]).length,1);assert.match(READ_SQL,/ORDER BY e\.revision/);assert.match(READ_SQL,/ORDER BY r\.result_revision/);assert.match(READ_SQL,/WHERE h\.scope='rs012-edge-repair-fixture';$/);assert.doesNotMatch(READ_SQL,/\b(?:INSERT|UPDATE|DELETE|CREATE|DROP|COPY|CALL)\b/i);
 });
+
+test('pre-parse depth, array count and field-string budget independent literal negatives',()=>fixed(()=>{
+  for(const s of ['[[[[0]]]]','['.repeat(8192)+']'.repeat(8192)])
+    assert.throws(()=>decodeObservation(Buffer.from(s+'\n')),/wire nesting limit/);
+  assert.throws(()=>decodeObservation(Buffer.from('['+Array(3+2*LIMIT.steps).fill('[]').join(',')+']\n')),/wire array count limit/);
+  for(const s of ['["fixture- 0"]','["fixture-\t0"]','["[0]"]','["a,b"]'])
+    assert.throws(()=>decodeObservation(Buffer.from(s+'\n')),/wire string alphabet/);
+  for(const s of ['["abc]','[0',']'])
+    assert.throws(()=>decodeObservation(Buffer.from(s+'\n')),/wire (?:lexical|bracket) balance/);
+  // A literal maximum-depth tuple and ASCII whitespace are structurally valid;
+  // missing actual fixture fields still fail downstream, not as a depth violation.
+  assert.throws(()=>decodeObservation(Buffer.from('[0, [[0]], []]\n')),e=>!/wire (?:nesting|array count|string alphabet|lexical balance|bracket balance)/.test(e.message));
+}));
+test('every receipt field substitution rejected by complete expected-history verification',()=>fixed(()=>{
+  const replacements=['fixture-999','0'.repeat(64),1,2,'0'.repeat(64),'0'.repeat(64)];
+  for(let k=0;k<replacements.length;k++){
+    const x=tuple(1),v=x[6][0][k];assert.notEqual(v,replacements[k]);
+    x[6][0][k]=replacements[k];assert.throws(()=>decodeObservation(bytes(x)));
+  }
+}));
