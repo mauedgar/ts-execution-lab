@@ -7,7 +7,7 @@
     "node": ">=22 <23"
   },
   "scripts": {
-    "test:source": "node --test fixture.test.cjs native.test.cjs schema.test.cjs wire.test.cjs admission-predicate.test.cjs"
+    "test:source": "node --test fixture.test.cjs native.test.cjs schema.test.cjs wire.test.cjs admission-predicate.test.cjs deadline-guard.test.cjs"
   },
   "dependencies": {
     "zod": "4.6.7"
