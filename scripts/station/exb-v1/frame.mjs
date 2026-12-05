@@ -50,26 +50,31 @@ function writeNew(p,b){const fd=fs.openSync(p,'wx');try{fs.writeFileSync(fd,b);f
 // This mechanical operation is called only by a pinned Windows entry with an exclusive reservation and checked ACL/path chain.
 // A pre-existing intent is never replayed. A partial write is UNKNOWN and retained, not cleaned up.
 export function ingress(inbox,pins){
+ const terminal={schema:'ts-ee/exb-ingress-terminal/v1',attempt:pins.attempt,Product_effect:'NONE'};
  let intentStarted=false;
  try{
   require(id(pins.attempt)&&path.isAbsolute(inbox),'INGRESS_ARGUMENTS');
   const st=fs.lstatSync(inbox);require(st.isDirectory()&&!st.isSymbolicLink(),'INBOX_TYPE');
   const base=path.join(inbox,pins.attempt),input=base+'.exb.txt',intent=base+'.exb.intent.json',gp=base+'.grant.json',cp=base+'.txt';
   const parsed=unpack(readBounded(input,LIMITS.outer),pins);
+  // External reservation pins must agree with the inner grant before any write.
+  require(typeof pins.root==='string'&&path.isAbsolute(pins.root)&&hex(pins.manifestHash)&&hex(pins.nodeHash)&&hex(pins.rootAclHash),'STATION_PINS');
+  require(parsed.g.station_root===pins.root&&parsed.g.manifest_sha256===pins.manifestHash&&parsed.g.node_sha256===pins.nodeHash&&parsed.g.root_acl_sha256===pins.rootAclHash,'STATION_GRANT_BINDING');
   require([intent,gp,cp].every(absent),'INGRESS_OCCUPIED');
   // Conservative before the first create: an open/write failure may have made a file.
   intentStarted=true;
-  writeNew(intent,Buffer.from(canon({schema:'ts-ee/exb-ingress-intent/v1',attempt:pins.attempt,outer_sha256:pins.outerHash,grant_sha256:pins.grantHash,carrier_sha256:sha(parsed.carrier)})));
+  const intentBytes=Buffer.from(canon({schema:'ts-ee/exb-ingress-intent/v1',attempt:pins.attempt,outer_sha256:pins.outerHash,grant_sha256:pins.grantHash,carrier_sha256:sha(parsed.carrier)}));
+  writeNew(intent,intentBytes);
   writeNew(gp,parsed.grant);writeNew(cp,parsed.carrier);
-  require(readBounded(gp,LIMITS.grant).equals(parsed.grant)&&readBounded(cp,LIMITS.carrier).equals(parsed.carrier)&&sha(readBounded(input,LIMITS.outer))===pins.outerHash,'INGRESS_POSTPIN');
-  return {status:'INGRESS_CONFIRMED',effect:'CONFIRMED',attempt:pins.attempt,outer_sha256:pins.outerHash,grant_sha256:pins.grantHash,carrier_sha256:sha(parsed.carrier),Product_effect:'NONE'};
- }catch(e){return {status:intentStarted?'INGRESS_UNKNOWN':'BLOCKED_PRECONDITION',effect:intentStarted?'UNKNOWN':'NONE',attempt:pins.attempt,reason:String(e.message).slice(0,160),Product_effect:'NONE'}}
+  require(readBounded(intent,2048).equals(intentBytes)&&readBounded(gp,LIMITS.grant).equals(parsed.grant)&&readBounded(cp,LIMITS.carrier).equals(parsed.carrier)&&sha(readBounded(input,LIMITS.outer))===pins.outerHash,'INGRESS_POSTPIN');
+  return {...terminal,status:'INGRESS_CONFIRMED',effect:'CONFIRMED',outer_sha256:pins.outerHash,grant_sha256:pins.grantHash,carrier_sha256:sha(parsed.carrier),Product_effect:'NONE'};
+ }catch(e){return {...terminal,status:intentStarted?'INGRESS_UNKNOWN':'BLOCKED_PRECONDITION',effect:intentStarted?'UNKNOWN':'NONE',attempt:pins.attempt,reason:String(e.message).slice(0,160),Product_effect:'NONE'}}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href){
  try{
   const [mode,...args]=process.argv.slice(2);
   if(mode==='pack'&&args.length===5){const [attempt,gp,cp,grantHash,target]=args;const b=pack(readBounded(gp,LIMITS.grant),readBounded(cp,LIMITS.carrier),attempt,grantHash);writeNew(target,b);console.log(JSON.stringify({attempt,bytes:b.length,sha256:sha(b),grant_sha256:grantHash}));}
-  else if(mode==='ingress'&&args.length===5){const [inbox,attempt,bytes,outerHash,grantHash]=args;const result=ingress(inbox,{attempt,bytes:Number(bytes),outerHash,grantHash});console.log(JSON.stringify(result));process.exitCode=result.effect==='CONFIRMED'?0:1;}
+  else if(mode==='ingress'&&args.length===9){const [inbox,attempt,bytes,outerHash,grantHash,root,manifestHash,nodeHash,rootAclHash]=args;const result=ingress(inbox,{attempt,bytes:Number(bytes),outerHash,grantHash,root,manifestHash,nodeHash,rootAclHash});console.log(JSON.stringify(result));process.exitCode=result.effect==='CONFIRMED'?0:1;}
   else throw Error('ARGUMENTS');
  }catch(e){console.log(JSON.stringify({status:'UNAVAILABLE',effect:'UNKNOWN',reason:String(e.message).slice(0,160),Product_effect:'NONE'}));process.exitCode=2;}
 }
