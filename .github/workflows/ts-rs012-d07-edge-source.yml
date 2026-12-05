@@ -1,12 +1,12 @@
-name: TS RS013 D07 expiry guard source 20261205
+name: TS RS013 D07 composed admission source 20261205
 on:
   push:
     branches:
-      - ee/rs013-d07-expiry-guard-source-20261205-001
+      - ee/rs013-d07-composed-admission-source-20261205-001
 permissions:
   contents: read
 concurrency:
-  group: ts-rs013-d07-expiry-guard-20261205
+  group: ts-rs013-d07-composed-admission-20261205
   cancel-in-progress: false
 jobs:
   source-only:
@@ -44,11 +44,11 @@ jobs:
           node --check admission-predicate.cjs
           node --check deadline-guard.cjs
           npm run test:source | tee source-evidence/TEST.txt
-          node -e "const fs=require('node:fs');fs.writeFileSync('source-evidence/RECEIPT.json',JSON.stringify({attempt:'TS-RS013-D07-EXPIRY-GUARD-SOURCE-CI001',head:process.env.GITHUB_SHA,run_id:process.env.GITHUB_RUN_ID,run_attempt:process.env.GITHUB_RUN_ATTEMPT,node:process.version,status:'SOURCE_ONLY_PASS',native:'NOT_DISPATCHED',Product_effect:'NONE'},null,2)+'\\n')"
+          node -e "const fs=require('node:fs');fs.writeFileSync('source-evidence/RECEIPT.json',JSON.stringify({attempt:'TS-RS013-D07-COMPOSED-ADMISSION-SOURCE-CI001',head:process.env.GITHUB_SHA,run_id:process.env.GITHUB_RUN_ID,run_attempt:process.env.GITHUB_RUN_ATTEMPT,node:process.version,status:'SOURCE_ONLY_PASS',native:'NOT_DISPATCHED',Product_effect:'NONE'},null,2)+'\\n')"
           git rev-parse 'HEAD^{tree}' > source-evidence/TREE.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: rs013-d07-expiry-guard-ci001
+          name: rs013-d07-composed-admission-ci001
           path: experiments/TS-RS012-KERNEL-EDGE-20261129-001/source-evidence/
           retention-days: 7
