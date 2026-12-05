@@ -110,6 +110,13 @@ try{
  if(-not (Same (Digest $pwsh) $PwshSha256)){throw 'PWSH_PIN'}
  $runtimeEntries=@([IO.Directory]::EnumerateFileSystemEntries($runtime))
  if($runtimeEntries.Count -ne 1 -or -not (Same $runtimeEntries[0] $node)){throw 'RUNTIME_INVENTORY'}
+ # IR002-F01: close the first child's working directory as well as its runtime.
+ $exbEntries=@([IO.Directory]::EnumerateFileSystemEntries($exb))
+ $exbSet=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+ foreach($p in $exbEntries){$null=$exbSet.Add($p)}
+ if($exbEntries.Count -ne 2 -or -not $exbSet.SetEquals([string[]]@($frame,$PSCommandPath))){throw 'EXB_INVENTORY'}
+ # Both permitted members have already passed regular-file, ACL and pin checks
+ # (the executing adapter itself has an independent external source pin).
  $base=Join-Path $inbox $Attempt;$target=$base+'.exb.txt';$reservation=$base+'.exb.reserve.json';$intent=$base+'.exb.intent.json';$gp=$base+'.grant.json';$cp=$base+'.txt'
  # The existing v1 guard also checks its exact staging directory. Here deny any attempt-prefixed output.
  $prefix=$Attempt+'.';foreach($p in [IO.Directory]::EnumerateFileSystemEntries($runs)){if([IO.Path]::GetFileName($p).StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){throw 'RUN_OCCUPIED'}}
