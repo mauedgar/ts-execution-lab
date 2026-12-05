@@ -1,0 +1,61 @@
+name: TS EXB single TXT composition (NONPRODUCT)
+on:
+  push:
+    branches: [ee/horizontal-transport-exb-v1-20261205-001]
+    paths: ['scripts/station/exb-v1/**', '.github/workflows/ts-ee-horizontal-exb-v1.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ts-ee-horizontal-exb-v1-20261205-001
+  cancel-in-progress: false
+jobs:
+  windows-composition:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: '22.23.3'
+          package-manager-cache: false
+      - name: Exact source and portable frame delta
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) {throw 'HEAD_MISMATCH'}
+          node --test scripts/station/exb-v1/frame.test.mjs
+          if ($LASTEXITCODE -ne 0) {throw 'FRAME_TESTS'}
+          npm ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) {throw 'NPM_CI'}
+      - name: Build disposable station using existing kit builder
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $parent=Join-Path $env:RUNNER_TEMP 'exb-parent'
+          New-Item -ItemType Directory -Path $parent | Out-Null
+          $acl=Get-Acl -LiteralPath $parent
+          $acl.SetAccessRuleProtection($true,$false)
+          $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          foreach($identity in @($sid,'S-1-5-18','S-1-5-32-544')) {
+            $rule=[Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($identity),'FullControl','ContainerInherit,ObjectInherit','None','Allow')
+            $acl.SetAccessRule($rule)
+          }
+          Set-Acl -LiteralPath $parent -AclObject $acl
+          $root=Join-Path $parent 'station'
+          node scripts/station/mat-xform-v1/build-kit.mjs $root
+          if ($LASTEXITCODE -ne 0) {throw 'KIT_BUILD'}
+          $rootAcl=Get-Acl -LiteralPath $root
+          $rootAcl.SetAccessRuleProtection($true,$true)
+          Set-Acl -LiteralPath $root -AclObject $rootAcl
+          $node=(node -p 'process.execPath').Trim()
+          [IO.File]::Copy($node,(Join-Path $root 'runtime/node.exe'),$false)
+          $exb=Join-Path $root 'exb-v1'
+          New-Item -ItemType Directory -Path $exb | Out-Null
+          foreach($name in @('frame.mjs','Invoke-Exb.ps1')) {[IO.File]::Copy([IO.Path]::GetFullPath('scripts/station/exb-v1/'+$name),(Join-Path $exb $name),$false)}
+          $s=(Get-Acl -LiteralPath $root).GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::Owner -bor [Security.AccessControl.AccessControlSections]::Group -bor [Security.AccessControl.AccessControlSections]::Access)
+          $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($s))).ToLowerInvariant()
+          node scripts/station/exb-v1/test-native.mjs $root $hash ([Environment]::ProcessPath)
+          if ($LASTEXITCODE -ne 0) {throw 'NATIVE_COMPOSITION'}
+          Write-Output "HEAD=$env:GITHUB_SHA TREE=$((git rev-parse 'HEAD^{tree}').Trim()) RUN=$env:GITHUB_RUN_ID ATTEMPT=$env:GITHUB_RUN_ATTEMPT"
