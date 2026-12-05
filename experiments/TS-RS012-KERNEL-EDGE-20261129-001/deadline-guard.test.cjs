@@ -8,8 +8,9 @@ test('bounded entire interval is source-only',()=>assert.deepEqual(checkDeadline
 test('expiry is exclusive even when uncertainty straddles it',()=>{for(const n of [901000,901001,999999])assert.throws(()=>checkDeadline(w(),{...c(),latestNowMs:n}),/expired/);assert.equal(checkDeadline(w(),{...c(),latestNowMs:900999}).nativeDispatch,'NOT_ADMITTED');});
 test('original A001 observed late approval minute and entry denied',()=>{
  const lo=Date.parse('2026-12-05T05:47:51Z'),hi=Date.parse('2026-12-05T06:02:51Z');
- // Approval UI has minute precision, so the earliest possible time suffices
- // to prove expiry. This fixture does not invent a provider timestamp.
+ // Synthetic negative reconstruction: pending=lo and approved=minute floor
+ // are hypothetical inputs, not authenticated observation instants. Even
+ // the most favorable displayed approval minute is after expiry.
  const late=Date.parse('2026-12-05T15:21:00Z'),entry=Date.parse('2026-12-05T15:21:18.650Z');
  assert.throws(()=>checkDeadline({notBeforeMs:lo,expiresMs:hi},{pendingObservedMs:lo,approvedObservedMs:late,earliestNowMs:entry,latestNowMs:entry}),/expired/);
 });
