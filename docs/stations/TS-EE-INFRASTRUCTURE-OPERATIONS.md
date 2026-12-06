@@ -88,3 +88,7 @@ Use station method, explicit --agent opencode for new semantic work, native WSL 
 
 ## 6. Maintenance / no rediscovery
 Read only relevant contract and exact current native state. Each material change record owner, scope, source commit/tree/blob, installed actual bytes and runtime, target device, attempt/receipt, cutoff and qualified bounds. Refresh live identity/tool schema only when next effect or observed drift requires it; do not probe all tools each turn. Keep historical evidence immutable, link new receipts, mark superseded operational locators rather than rewriting original evidence. GitHub issues track technical debt, not Product transitions. No paid spend, new service or auth scope without authority. ChatGPT ordinary quota not measured. STOP on mismatch/uncertain effect, preserve original; transfer findings via exact handoff without invoking consumers. Product effect NONE.
+
+## Horizontal TS-EXB — qualified direct single TXT
+
+[TS-EXB transport recipe v1](../execution-engineering/TS-EE-TS-EXB-TRANSPORT-RECIPE-v1.md) is the primary direct bounded UTF-8 ingress method when its exact station binding and exclusive namespace are admitted. Desktop ADMITTED_BOUNDED; Notebook direct TS-EXB NOT_ADMITTED, historical MAT-XFORM remains. No generic write_file atomicity, larger format or Product authority. Owner installation and its native platform/lease gates stay separate. Reuse existing confirmed carriers and qualified fallback methods, diagnose capacity failures on demand.
