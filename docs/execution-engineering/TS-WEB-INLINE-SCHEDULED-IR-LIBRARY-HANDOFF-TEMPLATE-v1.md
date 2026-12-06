@@ -64,9 +64,14 @@ no el dictamen completo ni una segunda versión del ORIGINAL. El recibo debe con
 - confirmación de que la revisión semántica se ejecutó una sola vez.
 
 Si la adquisición o evaluación semántica no se completó, declaralo como
-INCOMPLETE_REVIEW, identificá cobertura faltante y conservá la evidencia parcial;
-no afirmes que existe un ORIGINAL definitivo si no fue generado. Distinguí la
-falla semántica de la entrega. Si la herramienta de Library no existe, está denegada, falla o no confirma
+INCOMPLETE_REVIEW. Si podés concluir de manera segura, preservá UN ORIGINAL
+inmutable completo como informe PARCIAL: ledger esperado/adquirido/evaluado,
+juicios efectivamente cubiertos con evidencia, findings/advisories reales,
+relaciones faltantes y alcance residual exacto. Usá la misma custodia Library
+para ese ORIGINAL parcial; no lo presentes como FULL ni como aceptación global.
+Si no fue generado, declaralo explícitamente, sin inventar cobertura ni artefacto.
+Distinguí la falla semántica de la entrega. No te autodespaches, no repitas el
+intento ni cambies modalidad: Control reconciliará el residual autorizado. Si la herramienta de Library no existe, está denegada, falla o no confirma
 la persistencia, devolvé BLOCKED_TRANSPORT sin fingir éxito; preservá el
 ORIGINAL y su identidad, junto con el enlace de descarga cuando exista.
 Si el efecto de subida es ambiguo, devolvé UNKNOWN_EFFECT y NO vuelvas a
@@ -124,3 +129,7 @@ automatically persist. The original binding remains
 `EXPERIMENTAL_SYNTHETIC_PASS_PENDING_PRODUCT_QUALIFICATION`.
 Promoting it to a guaranteed unattended review + Library bridge requires a
 separate empirical qualification; do not claim that from this documentation.
+
+## Prospective continuation preparation — 2026-12-06
+
+Use [effective WEB_INLINE-first continuation binding](TS-WEB-INLINE-INDEPENDENT-REVIEW-BINDING-v0.md#effective-web_inline-first-and-integral-review-continuation--2026-12-06-ts-ee-009). For a coherent partition or same-candidate residual, FREEZE its exact primary judgments/ranges, required context, predecessor original IDs and verified completed-vs-unmet ledger, cross-scope criteria and expected result path before scheduling. Do not modify the prompt of an already-dispatched attempt. Whole-review composition and Product acceptance remain separate; each partition has its own immutable ORIGINAL. Use independent manual WEB_INLINE if automatic admission is unavailable and authorized; OpenCode is conditional later, not a required fallback. Record no competing effects, actual reviewer context and exact native receipts. Never count a partial report as a complete review or repeat semantic work to recover a missing transport. If the task cannot return any partial ORIGINAL, preserve the adverse native receipt and classify actual uncredited scope as remaining, not FULL. No automatic task chaining or release on UNKNOWN.
