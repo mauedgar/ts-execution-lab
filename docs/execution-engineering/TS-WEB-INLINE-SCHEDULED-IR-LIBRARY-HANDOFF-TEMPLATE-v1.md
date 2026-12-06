@@ -13,7 +13,7 @@ Independent_Review_adjudication: NONE
 
 ## Purpose and authority
 
-This document repairs the **launch prompt contract**, not the Product reviewer responsibility or independence policy. The existing binding is `docs/execution-engineering/TS-WEB-INLINE-INDEPENDENT-REVIEW-BINDING-v0.md`. Its Library hop is mandatory for the scheduled WEB_INLINE arrangement; the previous shortened launch phrase ("consume handoff and execute IR") was **insufficient because it did not explicitly instruct the reviewer to persist ORIGINAL**. An immutable review handoff alone does not guarantee that the scheduled executor follows the separate transport contract.
+This document repairs the **launch prompt contract**, not the Product reviewer responsibility or independence policy. The existing binding is `docs/execution-engineering/TS-WEB-INLINE-INDEPENDENT-REVIEW-BINDING-v0.md`. Its Library hop is mandatory for the Library-routed scheduled WEB_INLINE arrangement (default for substantive or uncertain-size reports); the previous shortened launch phrase ("consume handoff and execute IR") was **insufficient because it did not explicitly instruct the reviewer to persist ORIGINAL**. An immutable review handoff alone does not guarantee that the scheduled executor follows the separate transport contract.
 
 The operator MUST replace the four tokens `<FROZEN_INPUT_GIT_REF>`, `<REVIEW_ID>`, `<EXECUTION_ATTEMPT>`, and `<EXPECTED_GIT_RESULT_PATH>` with the exact current authorized values. The scheduled task's **prompt itself** must contain the complete instructions below, even if the frozen handoff already references the binding. No new Product authority, review scope or retry is granted.
 
@@ -26,11 +26,21 @@ Review_ID: <REVIEW_ID>. ExecutionAttempt ORIGINAL: <EXECUTION_ATTEMPT>.
 Resultado GitHub final previsto (NO escribirlo desde esta tarea):
 <EXPECTED_GIT_RESULT_PATH>.
 
-Verificá el sujeto Git exacto, leé y evaluá la totalidad del inventario requerido,
-informá findings/advisories, cobertura real, pruebas realizadas y limitaciones.
-No modifiques Product, PR, CI, Neon, secretos, roles, staging ni producción.
+Verificá la identidad del sujeto Git exacto y la correspondencia del inventario
+con la evidencia congelada. Evaluá la totalidad del alcance permitido e informá
+findings/advisories, cobertura real, pruebas realizadas y limitaciones.
+Si Control suministra fuentes literales y prohíbe adquisición adicional, no
+confundas esa evidencia con adquisición independiente. No amplíes el alcance,
+no ejecutes código candidato ni modifiques Product, PR, CI, Neon, secretos,
+roles, staging ni producción. Separá revisión semántica de custodia: el único
+write permitido es crear el ORIGINAL y subir ese mismo archivo a Library,
+fuera de Product. Las herramientas de custodia están permitidas exclusivamente
+para materializar/hash/verificar/publicar el ORIGINAL en Library, no para
+cambiar el sujeto ni adquirir nuevas fuentes prohibidas.
 
-Generá exactamente UN ORIGINAL completo como bytes UTF-8 inmutables. Calculá
+Generá exactamente UN ORIGINAL íntegro como bytes UTF-8 inmutables, sin límite
+artificial de longitud ni síntesis obligatoria. No omitas evidencia, findings,
+advisories, relaciones ni ledger para ajustar el transporte. Calculá
 el tamaño exacto en bytes y SHA-256 del ORIGINAL. Antes de responder, SUBÍ
 ese MISMO archivo a la Library personal de ChatGPT mediante la herramienta
 de gestión de archivos/Library que esté disponible (no basta crear /mnt/data).
@@ -39,7 +49,8 @@ library_file_id y file_id originales. Volvé a leer/materializar la copia de
 Library cuando sea posible y compará tamaño, SHA-256 y bytes con el ORIGINAL.
 No infieras éxito de una ruta local, un enlace sandbox o una intención de subida.
 
-La respuesta debe contener:
+La respuesta nativa final debe contener SOLO el recibo compacto de custodia,
+no el dictamen completo ni una segunda versión del ORIGINAL. El recibo debe contener:
 - review_id, execution_attempt, commit/tree y disposición del ORIGINAL;
 - transport_status: LIBRARY_VERIFIED, LIBRARY_UPLOADED_UNVERIFIED,
   BLOCKED_TRANSPORT o UNKNOWN_EFFECT (según la evidencia);
@@ -48,7 +59,10 @@ La respuesta debe contener:
 - ubicación/identidad del ORIGINAL y el motivo exacto si hay bloqueo;
 - confirmación de que la revisión semántica se ejecutó una sola vez.
 
-Si la herramienta de Library no existe, está denegada, falla o no confirma
+Si la adquisición o evaluación semántica no se completó, declaralo como
+INCOMPLETE_REVIEW, identificá cobertura faltante y conservá la evidencia parcial;
+no afirmes que existe un ORIGINAL definitivo si no fue generado. Distinguí la
+falla semántica de la entrega. Si la herramienta de Library no existe, está denegada, falla o no confirma
 la persistencia, devolvé BLOCKED_TRANSPORT sin fingir éxito; preservá el
 ORIGINAL y su identidad, junto con el enlace de descarga cuando exista.
 Si el efecto de subida es ambiguo, devolvé UNKNOWN_EFFECT y NO vuelvas a
@@ -65,7 +79,8 @@ Before **any** task creation, Control must check and record that:
 2. All four template tokens are replaced with specific immutable identifiers. The complete Library requirement (explicit upload, succeeded receipt, `library_file_id`, `file_id`, byte length, SHA-256, verification, fail-closed) exists in the actual `automations.create.prompt` sent to the provider, **not only in this reference file**.
 3. The scheduled task identity/return target is distinct from Control. A successful scheduling receipt is **SCHEDULED**, never REVIEW_PASS, LIBRARY_VERIFIED or PRODUCT_ACCEPTED.
 4. The original result and review attempt are reconciled with provider-native state before a repeated task, run_now, change of surface or bridge operation. A single terminal reviewer result is not restarted due to a transport error.
-5. Check whether Library upload tools are available in the selected scheduled context if the platform exposes that fact. If capability is unknown, explicitly classify `UNKNOWN_PRE_DISPATCH_CAPABILITY`; this is **not** proof Library will work, and the scheduled prompt must still fail closed on missing capability. Do not assume a scheduled task inherits interactive tools.
+5. Check whether Library upload tools are available in the selected scheduled context if the platform exposes that fact. If capability is unknown, explicitly classify `UNKNOWN_PRE_DISPATCH_CAPABILITY`; this is **not** proof Library will work, and the scheduled prompt must still fail closed on missing capability. Do not assume a scheduled task inherits interactive tools. If the required capability is known unavailable, stop this route before dispatch; select a competent distinct interactive/manual binding only for an unlaunched authorized review, after reconciling no competing dispatch.
+6. Verify coherence between the **frozen input**, chosen custody route and actual outgoing prompt. A blanket `no tools`, `no writes`, `no Library`, or `native final ORIGINAL only` clause that would prohibit the required Library custody is incompatible, unless the frozen source explicitly limits it to semantic acquisition/execution and permits the separate custody write. Do not override a frozen contradictory instruction ad hoc in a task. Repair the prospective unlaunched carrier under the same authorized scope and freeze its exact identity; never amend a dispatched input. Record the selected route, actual prompt reference/readback when supported, template ref, and capability state in the existing dispatch record. No separate gate/service. Compact native custody is an exception governed by the binding, not a substitute for a failed or uncertain substantive review.
 
 ## Control post-run bridge — original bytes only
 
