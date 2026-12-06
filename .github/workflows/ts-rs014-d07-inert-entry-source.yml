@@ -1,12 +1,12 @@
-name: TS RS014 D07 inert entry fixture source 20261206
+name: TS RS014 D07 inert entry receipt repair 20261206
 on:
   push:
     branches:
-      - ee/rs014-d07-inert-entry-source-20261206-001
+      - ee/rs014-d07-inert-entry-receipt-repair-20261206-001
 permissions:
   contents: read
 concurrency:
-  group: ts-rs014-d07-inert-entry-source-20261206
+  group: ts-rs014-d07-inert-entry-receipt-repair-20261206
   cancel-in-progress: false
 jobs:
   inert-fixture:
@@ -33,10 +33,10 @@ jobs:
           mkdir source-evidence
           git rev-parse 'HEAD^{tree}' > source-evidence/TREE.txt
           node --test inert-entry-fixture.test.cjs | tee source-evidence/TEST.txt
-          node -e "require('node:fs').writeFileSync('source-evidence/RECEIPT.json',JSON.stringify({attempt:'TS-RS014-D07-INERT-ENTRY-SOURCE-CI001',head:process.env.GITHUB_SHA,run_id:process.env.GITHUB_RUN_ID,run_attempt:process.env.GITHUB_RUN_ATTEMPT,node:process.version,status:'INERT_FIXTURE_ONLY_PASS',native:'NOT_DISPATCHED',Product_effect:'NONE'},null,2)+'\\n')"
+          node -e "require('node:fs').writeFileSync('source-evidence/RECEIPT.json',JSON.stringify({attempt:'TS-RS014-D07-INERT-ENTRY-RECEIPT-REPAIR-CI001',head:process.env.GITHUB_SHA,run_id:process.env.GITHUB_RUN_ID,run_attempt:process.env.GITHUB_RUN_ATTEMPT,node:process.version,status:'INERT_FIXTURE_ONLY_PASS',native:'NOT_DISPATCHED',Product_effect:'NONE'},null,2)+'\\n')"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: rs014-d07-inert-entry-source-ci001
+          name: rs014-d07-inert-entry-receipt-repair-ci001
           path: experiments/TS-RS012-KERNEL-EDGE-20261129-001/source-evidence/
           retention-days: 7

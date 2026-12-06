@@ -66,6 +66,11 @@ function deadline(g,o,clock){
 // control is fixture-driver owned, separate from acquireGrant and observe;
 // no worker-supplied digest/subject argument exists on run(). Ports are NOT
 // hardened against malicious in-process JS. Do not bind them to live inputs.
+// Catch arbitrary thrown JS values without property access or coercion.
+function failureKind(value){
+  if(value===null)return 'THROWN_NULL';
+  return 'THROWN_'+typeof value;
+}
 function createFixture({control,acquireGrant,observe,clock}){
   keys(control,['digest','subject']);
   const c=copy(control);subject(c.subject);
@@ -80,7 +85,7 @@ function createFixture({control,acquireGrant,observe,clock}){
     let preBounds=null,entryBounds=null,postBounds=null;
     function receipt(status,error=null){
       return Object.freeze({status,phase,error,claimEffect,markerEffect,claimDigest,markerDigest,
-        preBounds,entryBounds,postBounds,scope:MODE,nativeDispatch:'NOT_ADMITTED',Product_effect:'NONE'});
+        preBounds,entryBounds,postBounds,effectScope:'CURRENT_INVOCATION_ONLY',scope:MODE,nativeDispatch:'NOT_ADMITTED',Product_effect:'NONE'});
     }
     if(attempted)return receipt('BLOCKED_ALREADY_INVOKED');
     attempted=true;
@@ -125,7 +130,7 @@ function createFixture({control,acquireGrant,observe,clock}){
       const status=markerEffect==='CONFIRMED'?'FAIL_ENTRY_INTERVAL_UNPROVEN':
         (claimEffect==='UNKNOWN'||markerEffect==='UNKNOWN')?'UNKNOWN_EFFECT':
         'BLOCKED_PRECONDITION';
-      return receipt(status,String(e.message));
+      return receipt(status,failureKind(e));
     }
   }
   // Explicit test custody: paths are local fixture data, not provider refs.
