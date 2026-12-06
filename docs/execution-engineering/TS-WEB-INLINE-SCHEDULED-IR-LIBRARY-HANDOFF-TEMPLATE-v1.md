@@ -30,7 +30,11 @@ Verificá la identidad del sujeto Git exacto y la correspondencia del inventario
 con la evidencia congelada. Evaluá la totalidad del alcance permitido e informá
 findings/advisories, cobertura real, pruebas realizadas y limitaciones.
 Si Control suministra fuentes literales y prohíbe adquisición adicional, no
-confundas esa evidencia con adquisición independiente. No amplíes el alcance,
+confundas esa evidencia con adquisición independiente. Para contexto suministrado, utilizá los bytes literales completos del pack
+congelado incluidos en el despacho; no gastes la ejecución recuperando de nuevo
+fuentes ya suministradas. Si falta evidencia material, declaralo explícitamente.
+Sólo adquirí fuentes adicionales si el alcance independiente lo requiere y autoriza.
+No amplíes el alcance,
 no ejecutes código candidato ni modifiques Product, PR, CI, Neon, secretos,
 roles, staging ni producción. Separá revisión semántica de custodia: el único
 write permitido es crear el ORIGINAL y subir ese mismo archivo a Library,
@@ -81,6 +85,9 @@ Before **any** task creation, Control must check and record that:
 4. The original result and review attempt are reconciled with provider-native state before a repeated task, run_now, change of surface or bridge operation. A single terminal reviewer result is not restarted due to a transport error.
 5. Check whether Library upload tools are available in the selected scheduled context if the platform exposes that fact. If capability is unknown, explicitly classify `UNKNOWN_PRE_DISPATCH_CAPABILITY`; this is **not** proof Library will work, and the scheduled prompt must still fail closed on missing capability. Do not assume a scheduled task inherits interactive tools. If the required capability is known unavailable, stop this route before dispatch; select a competent distinct interactive/manual binding only for an unlaunched authorized review, after reconciling no competing dispatch.
 6. Verify coherence between the **frozen input**, chosen custody route and actual outgoing prompt. A blanket `no tools`, `no writes`, `no Library`, or `native final ORIGINAL only` clause that would prohibit the required Library custody is incompatible, unless the frozen source explicitly limits it to semantic acquisition/execution and permits the separate custody write. Do not override a frozen contradictory instruction ad hoc in a task. Repair the prospective unlaunched carrier under the same authorized scope and freeze its exact identity; never amend a dispatched input. Record the selected route, actual prompt reference/readback when supported, template ref, and capability state in the existing dispatch record. No separate gate/service. Compact native custody is an exception governed by the binding, not a substitute for a failed or uncertain substantive review.
+
+7. For supplied-context automatic review, PREPARE the complete verified literal source/evidence pack before dispatch under the [effective automatic IR recovery binding](TS-WEB-INLINE-INDEPENDENT-REVIEW-BINDING-v0.md#effective-automatic-ir-recovery--2026-12-06-prepare-literal-evidence-before-dispatch). Append the exact complete pack to the actual prompt (or use an already-qualified complete accessible artifact binding); a reference-only manifest is insufficient. Validate full Git object bytes, ranges, material dependencies and cross-scope criteria. Do not dispatch an incomplete or unobservable input binding. Preserve any expressly required independent native acquisition separately; supplied data is not independent acquisition.
+8. Before scheduling establish the actual separate reviewer context through a competent native owner route. Current create schema alone does not select a thread/model/effort; no assume-independence from task creation, no run_now or replay. Require exact prior custody, unique owner and unlaunched attempt. Stop if context cannot be competently bound. Record prompt content/readback where supported, model/effort observability and applicable cost/capability conditions.
 
 ## Control post-run bridge — original bytes only
 
