@@ -1,0 +1,15 @@
+{
+  "version": "RS014-D07-CARRIER-OBSERVATION-v1",
+  "attempt": "TS-RS014-D07-NATIVE-CARRIER-OBSERVATION-CI001",
+  "mode": "NONPRODUCT_READONLY_CI",
+  "repositoryId": "1408748546",
+  "ownerActorId": "54420195",
+  "ref": "refs/heads/ee/rs014-d07-native-carrier-observation-20261206-001",
+  "workflow": ".github/workflows/ts-rs014-d07-native-carrier-observation.yml",
+  "baseCommit": "7f0b7dc38cf85aea7b9e8bb992df22588e0eb393",
+  "grant": "NONE",
+  "approval": "NONE",
+  "launchReservation": "NONE",
+  "nativeDispatch": "NOT_ADMITTED",
+  "Product_effect": "NONE"
+}
