@@ -21,3 +21,7 @@ Freeze outside Commander: existing v1 canonical grant/request, exact artifact ID
 
 ## Cost and limits
 Observed installed-path 3 core calls (Reserve, write_file, Materialize), 1 original join and 1 independent readback = 5 Commander calls. Reserve 1.57s, materialization 6.32s, readback 0.866s; subtotal 8.756s excludes write latency (not observed), review/install/freeze/custody and tool overhead. Do not promise 2 calls or omit postconditions. Valid preexisting reservation can avoid reserve only if exact original receipt and exclusivity still hold. Use existing primitives before new development. No blanket host/format/large/concurrent admission or paid service, no Product effect. Preserve all original effects and stop conditions.
+
+## G4 fallback evidence — 2026-12-06
+
+Use the [current horizontal binding index](TS-EE-HORIZONTAL-TRANSPORT-REGISTRY-v1.md) for TR02. [Exact G4 Desktop physical case](https://github.com/mauedgar/ts-execution-transport/blob/9dcc32d1ce69ef0004b417d3c87903145539daee/results/TS-EE-HORIZONTAL-EXB-G4-DESKTOP-20261206-001/FINAL_READBACK_RECEIPT.json) demonstrates Git blob API JSON base64 wire decoding to the same bounded TXT, independently pinned size/SHA256, FileMode.CreateNew, and unchanged EXB Reserve/Materialize/readback. This does not require Commander write_file; observed mechanical dispatch still used Commander, so no independent full-outage relay attestation. Prior raw ASCII delivery remains case-specific. No expansion of extractor format, byte bounds or generic execution authority.
