@@ -110,19 +110,39 @@ def preflight():
     for link in (BR, VH, VP):
         need(call("ip", "link", "show", "dev", link, check=False).returncode != 0, "LINK_COLLISION")
     need(PEER not in [x.split()[0] for x in out("ip", "netns", "list").splitlines()], "NAMESPACE_COLLISION")
-    need(NAME not in out("docker", "ps", "-a", "--format", "{{.Names}}").splitlines(), "CONTAINER_COLLISION")
-    need(NET not in out("docker", "network", "ls", "--format", "{{.Name}}").splitlines(), "NETWORK_COLLISION")
+    require_free(NAME,out("docker","ps","-a","--format","{{.Names}}").splitlines(),"CONTAINER_COLLISION")
+    networks=out("docker","network","ls","--format","{{.Name}}").splitlines()
+    require_free(NET,networks,"NETWORK_COLLISION")
+    # Existing default bridge is a real foreign object: reject its name and
+    # ownership without attempting any mutation.
+    foreign=json.loads(out("docker","network","inspect","bridge"))[0]
+    need("bridge" in networks,"DEFAULT_BRIDGE_MISSING")
+    expected_rejection(lambda:require_free("bridge",networks,"NETWORK_COLLISION"),"NETWORK_COLLISION")
+    expected_rejection(lambda:check_owner("network",foreign,foreign["Id"],os.environ["GITHUB_RUN_ID"]),"OWNER_MISMATCH")
+    emit("COLLISION_AND_FOREIGN_OWNER_NEGATIVE_PASS")
     need(not any(TAG in x for x in firewall().values()), "RULE_COLLISION")
     no_route_collision()
     emit("PREFLIGHT_PASS", engine=out("docker", "version", "--format", "{{.Server.Version}}"),
          namespace=os.readlink("/proc/self/ns/net"), iptables=out("iptables", "--version"))
 
-def verify_owner(kind, ident, run):
-    obj = json.loads(out("docker", kind, "inspect", ident))[0]
-    labels = obj["Config"]["Labels"] if kind == "container" else obj["Labels"]
+def check_owner(kind, obj, ident, run):
+    labels = (obj["Config"]["Labels"] if kind == "container" else obj["Labels"]) or {}
     need(obj["Id"] == ident and labels.get("ts.ee.run") == run, "OWNER_MISMATCH")
     need((obj["Name"].lstrip("/") if kind == "container" else obj["Name"]) == NAME, "OWNER_NAME")
     return obj
+
+def verify_owner(kind, ident, run):
+    obj = json.loads(out("docker", kind, "inspect", ident))[0]
+    return check_owner(kind,obj,ident,run)
+
+def require_free(name, names, reason):
+    need(name not in names,reason)
+
+def expected_rejection(fn, reason):
+    try:fn()
+    except RuntimeError as e:
+        need(str(e)==reason,"WRONG_NEGATIVE_REASON")
+    else:raise RuntimeError("NEGATIVE_ACCEPTED")
 
 def probe_prefix(pid=None, peer=False, restricted=False):
     if pid is not None:
@@ -213,6 +233,8 @@ def selftest():
     need(ipaddress.ip_address(GW) in ipaddress.ip_network(SUBNET), "GW_SUBNET")
     need(not ipaddress.ip_network(SUBNET).overlaps(ipaddress.ip_network(PEER_NET)), "SUBNET_OVERLAP")
     need(all(len(x)<=15 for x in (BR,VH,VP)), "INTERFACE_LENGTH")
+    expected_rejection(lambda:require_free(NAME,[NAME],"CONTAINER_COLLISION"),"CONTAINER_COLLISION")
+    expected_rejection(lambda:check_owner("network",{"Id":"actual","Name":NAME,"Labels":{"ts.ee.run":"foreign"}},"actual","owned"),"OWNER_MISMATCH")
     # A listening but silent TCP endpoint must not satisfy the negative oracle.
     with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as listener:
         listener.bind(("127.0.0.1",0));listener.listen(1)
