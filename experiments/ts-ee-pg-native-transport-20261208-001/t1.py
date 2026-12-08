@@ -1,0 +1,449 @@
+#!/usr/bin/env python3
+"""Synthetic public-lab T1 only. No Product source, credentials or data."""
+import hashlib
+import ipaddress
+import json
+import os
+import pathlib
+import re
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+IMAGE = "docker.io/library/postgres@sha256:a197bcc7150b0a7e35796ef0c110693cba6edd41e92b564cc50b976f17532423"
+ATTEMPT = "TS-EE-009-PG-T1-HOSTED-A001"
+NET = "ts-ee-t1-pg"
+BR = "tst1pg0"
+NAME = "ts-ee-t1-pg"
+PEER = "tst1peer"
+VH, VP = "tst1host", "tst1peer0"
+SUBNET, GW, PG = "172.30.250.0/29", "172.30.250.1", "172.30.250.2"
+PEER_NET, HOST, REMOTE = "198.18.250.0/30", "198.18.250.1", "198.18.250.2"
+UID = 29173
+PORT = 5432
+TAG = "ts-ee-t1"
+ROLE = "t1_lease"
+PW = "synthetic-t1-only"
+ADMIN = "synthetic-admin-only"
+
+def need(condition, code):
+    if not condition:
+        raise RuntimeError(code)
+
+def call(*args, check=True, timeout=20, input=None, env=None):
+    p = subprocess.run(args, input=input, text=True, capture_output=True,
+                       timeout=timeout, env=env)
+    if check and p.returncode:
+        raise RuntimeError(f"COMMAND_FAILED {args[0]} {args[1]} exit={p.returncode}: {p.stderr[-400:]}")
+    return p
+
+def out(*args, **kw):
+    return call(*args, **kw).stdout.strip()
+
+def emit(kind, **fields):
+    print(json.dumps({"attempt": ATTEMPT, "kind": kind, **fields}, sort_keys=True), flush=True)
+
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+def inventory():
+    return {
+        "containers": sorted(out("docker", "ps", "-a", "--no-trunc", "-q").splitlines()),
+        "networks": sorted(out("docker", "network", "ls", "--no-trunc", "-q").splitlines()),
+        "volumes": sorted(out("docker", "volume", "ls", "-q").splitlines()),
+        "namespaces": sorted(out("ip", "netns", "list").splitlines()),
+    }
+
+def firewall():
+    # Preserve chain policies and ordered rule semantics, excluding counters/timestamps.
+    return {t: "\n".join(l for l in out(t).splitlines()
+                        if l.startswith(("*", ":", "-A ", "COMMIT")))
+            for t in ("iptables-save", "ip6tables-save")}
+
+def no_route_collision():
+    for route in json.loads(out("ip", "-j", "-4", "route", "show", "table", "all")):
+        target = route.get("dst", "default")
+        if target == "default":
+            continue
+        try:
+            current = ipaddress.ip_network(target, strict=False)
+        except ValueError:
+            raise RuntimeError("UNKNOWN_ROUTE")
+        need(not any(current.overlaps(ipaddress.ip_network(s))
+                     for s in (SUBNET, PEER_NET)), "ROUTE_COLLISION")
+
+def preflight():
+    need(os.geteuid() == 0, "ROOT_REQUIRED")
+    need(os.environ.get("GITHUB_ACTIONS") == "true" and
+         os.environ.get("GITHUB_REPOSITORY") == "mauedgar/ts-execution-lab" and
+         os.environ.get("GITHUB_RUN_ATTEMPT") == "1" and
+         os.environ.get("RUNNER_OS") == "Linux" and
+         os.environ.get("RUNNER_ARCH") == "X64", "HOSTED_OWNER_BINDING")
+    need(not any(os.environ.get(k) for k in ("DOCKER_HOST", "DOCKER_CONTEXT")), "DOCKER_OVERRIDE")
+    need(out("docker", "context", "show") == "default", "DOCKER_CONTEXT")
+    need(out("docker", "context", "inspect", "default", "--format", "{{.Endpoints.docker.Host}}") ==
+         "unix:///var/run/docker.sock", "DOCKER_ENDPOINT")
+    need(out("docker", "version", "--format", "{{.Server.Os}}/{{.Server.Arch}}") == "linux/amd64", "ENGINE")
+    daemon = out("pidof", "dockerd")
+    need(bool(re.fullmatch(r"\d+", daemon)), "DAEMON_ID")
+    need(os.readlink("/proc/self/ns/net") == os.readlink(f"/proc/{daemon}/ns/net"), "DAEMON_NAMESPACE")
+    need(out("sysctl", "-n", "net.ipv4.ip_forward") == "1", "FORWARDING")
+    need("-A FORWARD -j DOCKER-USER" in out("iptables", "-S", "FORWARD").splitlines(), "DOCKER_USER_HOOK")
+    for name in ("ip", "iptables", "ip6tables", "iptables-save", "ip6tables-save", "nsenter",
+                 "openssl", "psql", "setpriv", "ss", "timeout"):
+        need(shutil.which(name), "MISSING_TOOL " + name)
+    need(not out("docker", "ps", "-q"), "ACTIVE_CONTAINERS")
+    need(not out("ss", "-H", "-ltn", "( sport = :5432 )"), "PG_PORT_OCCUPIED")
+    need(call("getent", "passwd", str(UID), check=False).returncode == 2, "UID_COLLISION")
+    need(call("getent", "group", str(UID), check=False).returncode == 2, "GID_COLLISION")
+    for link in (BR, VH, VP):
+        need(call("ip", "link", "show", "dev", link, check=False).returncode != 0, "LINK_COLLISION")
+    need(PEER not in [x.split()[0] for x in out("ip", "netns", "list").splitlines()], "NAMESPACE_COLLISION")
+    need(NAME not in out("docker", "ps", "-a", "--format", "{{.Names}}").splitlines(), "CONTAINER_COLLISION")
+    need(NET not in out("docker", "network", "ls", "--format", "{{.Name}}").splitlines(), "NETWORK_COLLISION")
+    need(not any(TAG in x for x in firewall().values()), "RULE_COLLISION")
+    no_route_collision()
+    emit("PREFLIGHT_PASS", engine=out("docker", "version", "--format", "{{.Server.Version}}"),
+         namespace=os.readlink("/proc/self/ns/net"), iptables=out("iptables", "--version"))
+
+def verify_owner(kind, ident, run):
+    obj = json.loads(out("docker", kind, "inspect", ident))[0]
+    labels = obj["Config"]["Labels"] if kind == "container" else obj["Labels"]
+    need(obj["Id"] == ident and labels.get("ts.ee.run") == run, "OWNER_MISMATCH")
+    need((obj["Name"].lstrip("/") if kind == "container" else obj["Name"]) == NAME, "OWNER_NAME")
+    return obj
+
+def probe_prefix(pid=None, peer=False, restricted=False):
+    if pid is not None:
+        return ["nsenter", "-t", str(pid), "-n", "--"]
+    if peer:
+        return ["ip", "netns", "exec", PEER]
+    if restricted:
+        return ["setpriv", "--reuid", str(UID), "--regid", str(UID), "--clear-groups", "--"]
+    return []
+
+PROBE = """import socket,sys
+family,proto,addr,port,mode=sys.argv[1:]
+s=socket.socket(socket.AF_INET6 if family=='6' else socket.AF_INET,socket.SOCK_STREAM if proto=='tcp' else socket.SOCK_DGRAM)
+s.settimeout(2)
+try:
+ if proto=='tcp':
+  s.connect((addr,int(port)));s.sendall(b't1');data=s.recv(16)
+ else:
+  s.sendto(b't1',(addr,int(port)));data=s.recv(16)
+except (OSError,TimeoutError):
+ sys.exit(0 if mode=='deny' else 2)
+finally:
+ s.close()
+sys.exit(0 if mode=='allow' and data==b't1' else 3)
+"""
+# The DNS sink responds NXDOMAIN only. All addresses are explicit local fixture addresses.
+SINK = """import socket,select,struct,sys
+ip,kind=sys.argv[1:]
+fam=socket.AF_INET6 if ':' in ip else socket.AF_INET
+p=53 if kind=='dns' else 15432
+s=[]
+for typ in (socket.SOCK_STREAM,socket.SOCK_DGRAM):
+ z=socket.socket(fam,typ);z.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+ z.bind((ip,p))
+ if typ==socket.SOCK_STREAM:z.listen(8)
+ s.append(z)
+print('READY',flush=True)
+while True:
+ for z in select.select(s,[],[],1)[0]:
+  if z.type==socket.SOCK_STREAM:
+   c,_=z.accept();c.settimeout(2)
+   with c:
+    b=c.recv(4096)
+    if kind=='dns':
+     if len(b)<14:continue
+     n=struct.unpack('!H',b[:2])[0]
+     q=b[2:]
+     while len(q)<n:
+      more=c.recv(n-len(q))
+      if not more:break
+      q+=more
+     if len(q)!=n:continue
+     r=q[:2]+b'\\x81\\x83'+q[4:6]+b'\\x00'*6+q[12:]
+     c.sendall(struct.pack('!H',len(r))+r);print('DNS_TCP',flush=True)
+    else:c.sendall(b);print('TCP',flush=True)
+  else:
+   q,a=z.recvfrom(4096)
+   if kind=='dns':
+    if len(q)<12:continue
+    r=q[:2]+b'\\x81\\x83'+q[4:6]+b'\\x00'*6+q[12:]
+    z.sendto(r,a);print('DNS_UDP',flush=True)
+   else:z.sendto(q,a);print('UDP',flush=True)
+"""
+DNS = """import socket,struct,sys
+proto,addr=sys.argv[1:]
+q=b'\\x13\\x37\\x01\\x00\\x00\\x01'+b'\\x00'*6+b'\\x02t1\\x05proof\\x07invalid\\x00\\x00\\x01\\x00\\x01'
+s=socket.socket(socket.AF_INET,socket.SOCK_STREAM if proto=='tcp' else socket.SOCK_DGRAM)
+s.settimeout(4)
+if proto=='tcp':
+ s.connect((addr,53));s.sendall(struct.pack('!H',len(q))+q)
+ h=s.recv(2)
+ assert len(h)==2
+ n=struct.unpack('!H',h)[0];r=b''
+ while len(r)<n:
+  b=s.recv(n-len(r));assert b;r+=b
+else:
+ s.sendto(q,(addr,53));r,_=s.recvfrom(4096)
+assert r[:2]==q[:2] and (r[3]&15)==3
+s.close()
+"""
+
+def selftest():
+    for snippet in (PROBE, SINK, DNS):
+        compile(snippet, "<synthetic probe>", "exec")
+    need(ipaddress.ip_address(PG) in ipaddress.ip_network(SUBNET), "PG_SUBNET")
+    need(ipaddress.ip_address(GW) in ipaddress.ip_network(SUBNET), "GW_SUBNET")
+    need(not ipaddress.ip_network(SUBNET).overlaps(ipaddress.ip_network(PEER_NET)), "SUBNET_OVERLAP")
+    need(all(len(x)<=15 for x in (BR,VH,VP)), "INTERFACE_LENGTH")
+    emit("SOURCE_SELFTEST_PASS", scope="syntax_and_static_constants_only")
+
+def main():
+    selftest()
+    preflight()
+    run = os.environ["GITHUB_RUN_ID"]
+    need(bool(re.fullmatch(r"\d+", run)), "RUN_ID")
+    # Image acquisition is the only external fixture preparation; never use a floating tag.
+    call("docker", "pull", "--platform", "linux/amd64", IMAGE, timeout=150)
+    image = json.loads(out("docker", "image", "inspect", IMAGE))[0]
+    need(image["Os"] == "linux" and image["Architecture"] == "amd64" and
+         any(x.endswith(IMAGE.split("@")[1]) for x in image["RepoDigests"]), "IMAGE_PIN")
+    emit("IMAGE_ACQUIRED", image_id=image["Id"], digest=IMAGE.split("@")[1])
+    baseline, base_fw = inventory(), firewall()
+    temp = pathlib.Path(tempfile.mkdtemp(prefix="ts-ee-t1-"))
+    # Only this create-only temporary root is ever removed.
+    os.chmod(temp, 0o755)
+    rules, children = [], []
+    nid = cid = None
+    peer_created = veth_created = False
+    effect_unknown = False
+    failure = None
+
+    def rule(tool, chain, tag, *match):
+        spec = [*match, "-m", "comment", "--comment", TAG + "-" + tag]
+        need(call(tool, "-w", "-C", chain, *spec, check=False).returncode == 1, "RULE_EXISTS_OR_UNAVAILABLE")
+        # Record intent before insertion; cleanup reconciles exact tagged rule existence.
+        rules.append((tool,chain,spec))
+        call(tool, "-w", "-I", chain, "1", *spec)
+        call(tool, "-w", "-C", chain, *spec)
+    def count(tool, chain, tag):
+        lines = [l for l in out(tool,"-w","-L",chain,"-v","-n","-x").splitlines()
+                 if "/* "+TAG+"-"+tag+" */" in l]
+        need(len(lines)==1 and lines[0].split()[0].isdigit(), "COUNTER_ID")
+        return int(lines[0].split()[0])
+    def sink(prefix, addr, kind, label):
+        f = open(temp/(label+".log"),"w+")
+        p = subprocess.Popen([*prefix,sys.executable,"-u","-c",SINK,addr,kind],stdout=f,stderr=f)
+        children.append((p,f))
+        for _ in range(30):
+            f.seek(0)
+            if f.readline().strip()=="READY": return f
+            need(p.poll() is None,"SINK_EXIT")
+            time.sleep(.1)
+        raise RuntimeError("SINK_READY")
+    def probe(prefix, fam, proto, addr, mode, port=15432):
+        call(*prefix,sys.executable,"-c",PROBE,str(fam),proto,addr,str(port),mode,timeout=5)
+    def denied(prefix,fam,proto,addr,tool,chain,tag,port=15432):
+        before=count(tool,chain,tag)
+        probe(prefix,fam,proto,addr,"deny",port)
+        after=count(tool,chain,tag)
+        need(after>before,"DENY_COUNTER")
+        emit("DENY_PASS",tag=tag,protocol=proto,before=before,after=after)
+    def admin(sql):
+        return out("docker","exec",cid,"psql","-X","-v","ON_ERROR_STOP=1","-U","postgres","-d","postgres","-Atqc",sql)
+    try:
+        # Build certificate material before fixture activation. UID is read from the pinned image
+        # in a disposable network-none helper; auto-removal and baseline equality are required.
+        helper = NAME+"-uid"
+        need(helper not in out("docker","ps","-a","--format","{{.Names}}").splitlines(),"HELPER_COLLISION")
+        effect_unknown=True
+        pguid = out("docker","run","--rm","--pull=never","--network","none","--name",helper,
+                    "--label","ts.ee.run="+run,"--entrypoint","id",IMAGE,"-u","postgres")
+        need(pguid.isdigit() and inventory()==baseline,"UID_HELPER_RESIDUAL")
+        effect_unknown=False
+        ca, cert = temp/"ca", temp/"cert"
+        ca.mkdir(mode=0o700);cert.mkdir(mode=0o755)
+        call("openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1","-sha256","-keyout",str(ca/"key"),"-out",str(ca/"ca.crt"),"-subj","/CN=TS EE synthetic CA")
+        call("openssl","req","-newkey","rsa:2048","-nodes","-keyout",str(cert/"server.key"),"-out",str(ca/"server.csr"),"-subj","/CN=localhost")
+        (ca/"ext").write_text("subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n")
+        call("openssl","x509","-req","-in",str(ca/"server.csr"),"-CA",str(ca/"ca.crt"),"-CAkey",str(ca/"key"),"-CAcreateserial","-out",str(cert/"server.crt"),"-days","1","-sha256","-extfile",str(ca/"ext"))
+        client_ca=temp/"client-ca.crt";shutil.copyfile(ca/"ca.crt",client_ca);os.chmod(client_ca,0o644)
+        os.chown(cert/"server.key",int(pguid),-1);os.chmod(cert/"server.key",0o600);os.chmod(cert/"server.crt",0o644)
+        # Reserve an exact normal NAT bridge with IPv6 disabled, not host/internal networking.
+        effect_unknown=True
+        nid=out("docker","network","create","--driver","bridge","--subnet",SUBNET,"--gateway",GW,
+                "--ipv6=false","--opt","com.docker.network.bridge.name="+BR,
+                "--label","ts.ee.run="+run,NET)
+        need(bool(re.fullmatch(r"[a-f0-9]{64}",nid)),"NETWORK_ID")
+        n=verify_owner("network",nid,run)
+        need(n["Driver"]=="bridge" and not n["Internal"] and not n["EnableIPv6"] and not n["Containers"],"NETWORK_BINDING")
+        need(n["Options"].get("com.docker.network.bridge.name")==BR,"BRIDGE_BINDING")
+        effect_unknown=False
+        # Restrict owned bridge before starting PG. Allow only exact established PG replies
+        # and the explicitly local synthetic DNS sink; no external resolver or broad egress.
+        rule("iptables","INPUT","input-deny","-i",BR,"-j","DROP")
+        rule("iptables","INPUT","pg-reply","-i",BR,"-s",PG,"-p","tcp","--sport","5432","-m","conntrack","--ctstate","ESTABLISHED","-j","ACCEPT")
+        for proto in ("tcp","udp"):
+            rule("iptables","INPUT","dns-"+proto,"-i",BR,"-s",PG,"-d",GW,"-p",proto,"--dport","53","-j","ACCEPT")
+        rule("iptables","DOCKER-USER","forward-out","-i",BR,"-j","DROP")
+        rule("iptables","DOCKER-USER","forward-in","-o",BR,"-j","DROP")
+        rule("ip6tables","INPUT","v6-in","-i",BR,"-j","DROP")
+        rule("ip6tables","FORWARD","v6-out","-i",BR,"-j","DROP")
+        rule("ip6tables","FORWARD","v6-forward-in","-o",BR,"-j","DROP")
+        rule("iptables","OUTPUT","uid-deny","-m","owner","--uid-owner",str(UID),"-j","REJECT")
+        rule("iptables","OUTPUT","uid-loop","-m","owner","--uid-owner",str(UID),"-d","127.0.0.0/8","-j","ACCEPT")
+        rule("iptables","OUTPUT","uid-pg","-m","owner","--uid-owner",str(UID),"-p","tcp","-d",PG,"--dport","5432",
+             "-m","conntrack","--ctorigdst","127.0.0.1","--ctorigdstport","5432","-j","ACCEPT")
+        rule("ip6tables","OUTPUT","uid-v6","-m","owner","--uid-owner",str(UID),"-j","REJECT")
+        # Each insert-at-head sequence must remain ordered before Docker/system rules.
+        for tool,chain in set((t,c) for t,c,_ in rules):
+            expected=[s[s.index("--comment")+1] for t,c,s in reversed(rules) if t==tool and c==chain]
+            actual=[l for l in out(tool,"-w","-S",chain).splitlines() if l.startswith("-A "+chain+" ")]
+            need(len(actual)>=len(expected) and all(re.search(r"--comment\s+\"?"+re.escape(tag)+r"\"?(?:\s|$)",line) for tag,line in zip(expected,actual)),"RULE_ORDER")
+        dnslog=sink([],GW,"dns","dns")
+        hostlog=sink([],GW,"echo","host")
+        looplog=sink([],"127.0.0.1","echo","loop")
+        sink([],"::1","echo","loop6")
+        # Local-only peer for actual forwarded traffic; it has no default route.
+        effect_unknown=True
+        call("ip","netns","add",PEER);peer_created=True
+        call("ip","link","add",VH,"type","veth","peer","name",VP);veth_created=True
+        call("ip","link","set",VP,"netns",PEER)
+        call("ip","addr","add",HOST+"/30","dev",VH);call("ip","link","set",VH,"up")
+        call("ip","-n",PEER,"addr","add",REMOTE+"/30","dev",VP)
+        call("ip","-n",PEER,"link","set",VP,"up");call("ip","-n",PEER,"link","set","lo","up")
+        call("ip","-n",PEER,"route","add",SUBNET,"via",HOST)
+        need(not out("ip","-n",PEER,"route","show","default"),"PEER_DEFAULT_ROUTE")
+        effect_unknown=False
+        peerlog=sink(probe_prefix(peer=True),REMOTE,"echo","peer")
+        effect_unknown=True
+        cid=out("docker","run","-d","--pull=never","--name",NAME,"--label","ts.ee.run="+run,
+                "--network",NET,"--ip",PG,"--publish","127.0.0.1:5432:5432","--dns",GW,
+                "--sysctl","net.ipv6.conf.all.disable_ipv6=1","--sysctl","net.ipv6.conf.default.disable_ipv6=1",
+                "-e","POSTGRES_PASSWORD="+ADMIN,"-v",str(cert)+":/t1-certs:ro",IMAGE,
+                "-c","ssl=on","-c","ssl_cert_file=/t1-certs/server.crt","-c","ssl_key_file=/t1-certs/server.key")
+        need(bool(re.fullmatch(r"[a-f0-9]{64}",cid)),"CONTAINER_ID")
+        c=verify_owner("container",cid,run)
+        need(c["Image"]==image["Id"] and c["HostConfig"]["Dns"]==[GW],"CONTAINER_IMAGE_DNS")
+        need(c["HostConfig"]["PortBindings"]=={"5432/tcp":[{"HostIp":"127.0.0.1","HostPort":"5432"}]},"PORT_BINDING")
+        need(set(c["NetworkSettings"]["Networks"])=={NET} and c["NetworkSettings"]["Networks"][NET]["NetworkID"]==nid
+             and c["NetworkSettings"]["Networks"][NET]["IPAddress"]==PG,"CONTAINER_NETWORK")
+        need(set(verify_owner("network",nid,run)["Containers"])=={cid},"NETWORK_MEMBERS")
+        pid=c["State"]["Pid"];need(isinstance(pid,int) and pid>0,"CONTAINER_PID")
+        need(not out("nsenter","-t",str(pid),"-n","--","ip","-6","addr","show","scope","global"),"IPV6_GLOBAL")
+        need(out("nsenter","-t",str(pid),"-n","--","sysctl","-n","net.ipv6.conf.all.disable_ipv6")=="1","IPV6_DISABLED")
+        resolv=out("docker","exec",cid,"cat","/etc/resolv.conf")
+        need([l.split()[1] for l in resolv.splitlines() if l.startswith("nameserver ")]==["127.0.0.11"],"EMBEDDED_DNS")
+        effect_unknown=False
+        emit("OWNED_NETWORK_PASS",network=nid,container=cid,ip=PG,dns=GW)
+        for proto in ("tcp","udp"):
+            # Actual listeners first, then denied traffic and rule counters.
+            probe([],4,proto,GW,"allow")
+            probe([],4,proto,REMOTE,"allow")
+            probe(probe_prefix(restricted=True),4,proto,"127.0.0.1","allow")
+            denied(probe_prefix(restricted=True),4,proto,GW,"iptables","OUTPUT","uid-deny")
+            denied(probe_prefix(restricted=True),6,proto,"::1","ip6tables","OUTPUT","uid-v6")
+            denied(probe_prefix(pid=pid),4,proto,GW,"iptables","INPUT","input-deny")
+            denied(probe_prefix(pid=pid),4,proto,REMOTE,"iptables","DOCKER-USER","forward-out")
+        # TCP from a routed peer toward the real PG listener must match the ingress deny.
+        # Readiness is confirmed through the owned admin socket before lease admission.
+        for _ in range(45):
+            p=call("docker","exec","-e","PGPASSWORD="+ADMIN,"-e","PGSSLMODE=require","-e","PGCONNECT_TIMEOUT=2",
+                   cid,"psql","-X","-h","127.0.0.1","-U","postgres","-d","postgres","-Atqc",
+                   "SELECT current_setting('server_version_num')||':'||ssl::text FROM pg_stat_ssl WHERE pid=pg_backend_pid()",check=False,timeout=5)
+            if p.returncode==0:
+                need(p.stdout.strip()=="180007:true","PG_VERSION_TLS");break
+            time.sleep(1)
+        else: raise RuntimeError("PG_NOT_READY")
+        denied(probe_prefix(peer=True),4,"tcp",PG,"iptables","DOCKER-USER","forward-in",5432)
+        denied(probe_prefix(peer=True),4,"udp",PG,"iptables","DOCKER-USER","forward-in",5432)
+        probe(probe_prefix(peer=True),4,"tcp",HOST,"deny",5432)
+        for proto in ("udp","tcp"):
+            call(*probe_prefix(pid=pid),sys.executable,"-c",DNS,proto,"127.0.0.11",timeout=8)
+        dnslog.seek(0);dnsseen=dnslog.read()
+        need("DNS_UDP\n" in dnsseen and "DNS_TCP\n" in dnsseen,"LOCAL_DNS_SINK")
+        emit("DNS_AND_IPV6_PASS",explicit_resolver=GW,embedded="127.0.0.11",ipv6_disabled=True)
+        admin("REVOKE ALL ON DATABASE postgres FROM PUBLIC; CREATE ROLE t1_lease LOGIN PASSWORD 'synthetic-t1-only' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION; GRANT CONNECT ON DATABASE postgres TO t1_lease; REVOKE CREATE ON SCHEMA public FROM PUBLIC; ALTER ROLE t1_lease SET default_transaction_read_only=on")
+        env={"PATH":os.environ["PATH"],"HOME":str(temp),"PGPASSWORD":PW,"PGCONNECT_TIMEOUT":"5",
+             "PGSSLMODE":"verify-full","PGSSLROOTCERT":str(client_ca),"PGAPPNAME":ATTEMPT}
+        sql="SELECT pg_backend_pid(),current_user,current_setting('server_version_num'),current_setting('transaction_read_only'),ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()"
+        p=call(*probe_prefix(restricted=True),"psql","-X","-v","ON_ERROR_STOP=1","-d",
+               "host=localhost hostaddr=127.0.0.1 port=5432 dbname=postgres user=t1_lease","-At","-F","|","-c",sql,env=env,timeout=12)
+        cols=p.stdout.strip().split("|")
+        need(len(cols)==5 and cols[0].isdigit() and cols[1:]==[ROLE,"180007","on","t"],"TLS_LEASE")
+        backend=int(cols[0])
+        # psql exit 0 and independent admin query. No second lease/automatic replay.
+        for _ in range(15):
+            if admin(f"SELECT count(*) FROM pg_stat_activity WHERE pid={backend}")=="0":break
+            time.sleep(.2)
+        else:raise RuntimeError("BACKEND_RESIDUAL")
+        emit("TLS_LEASE_PASS",backend_pid=backend,backend_absent=True,client_exit=0,role=ROLE,peer="localhost",sslmode="verify-full")
+    except BaseException as e:
+        failure=str(e)
+        emit("EXPERIMENT_FAILED",reason=failure,effect_unknown=effect_unknown)
+    finally:
+        # Do not guess IDs or remove foreign objects on ambiguous creation.
+        errors=[]
+        def clean(label,action):
+            try:action()
+            except BaseException as e:errors.append(label+":"+str(e))
+        for p,f in reversed(children):
+            def close_child(p=p,f=f):
+                if p.poll() is None:
+                    p.terminate();p.wait(timeout=5)
+                f.close()
+            clean("sink",close_child)
+        if cid and re.fullmatch(r"[a-f0-9]{64}",cid):
+            def drop_c():
+                verify_owner("container",cid,run)
+                call("docker","rm","-fv",cid,timeout=30)
+            clean("container",drop_c)
+        if peer_created:
+            clean("peer",lambda:call("ip","netns","del",PEER))
+        if veth_created and call("ip","link","show","dev",VH,check=False).returncode==0:
+            clean("veth",lambda:call("ip","link","del",VH))
+        for tool,chain,spec in reversed(rules):
+            def drop_rule(tool=tool,chain=chain,spec=spec):
+                current=out(tool,"-w","-S",chain)
+                tag=spec[spec.index("--comment")+1]
+                matches=[l for l in current.splitlines() if re.search(r"--comment\s+\"?"+re.escape(tag)+r"\"?(?:\s|$)",l)]
+                if matches:
+                    need(len(matches)==1,"RULE_OWNER_COLLISION")
+                    call(tool,"-w","-C",chain,*spec)
+                    call(tool,"-w","-D",chain,*spec)
+                    need(not any(tag in l for l in out(tool,"-w","-S",chain).splitlines()),"RULE_RESIDUAL")
+            clean("rule",drop_rule)
+        if nid and re.fullmatch(r"[a-f0-9]{64}",nid):
+            def drop_n():
+                n=verify_owner("network",nid,run);need(not n["Containers"],"NETWORK_FOREIGN_MEMBER")
+                call("docker","network","rm",nid)
+            clean("network",drop_n)
+        clean("temp",lambda:shutil.rmtree(temp))
+        clean("inventory",lambda:need(inventory()==baseline,"INVENTORY_DRIFT"))
+        clean("firewall",lambda:need(firewall()==base_fw,"FIREWALL_DRIFT"))
+        clean("links",lambda:need(all(call("ip","link","show","dev",x,check=False).returncode!=0 for x in (BR,VH,VP)),"LINK_RESIDUAL"))
+        emit("CLEANUP",status="PASS" if not errors and not effect_unknown else "UNKNOWN",errors=errors,
+             firewall_baseline_sha256={k:digest(v) for k,v in base_fw.items()})
+        status="PASS" if not failure and not errors and not effect_unknown else "FAILED_OR_UNKNOWN"
+        emit("TERMINAL",status=status,reason=failure,cleanup_errors=errors,Product_effect="NONE",
+             scope="synthetic transport only; no Product execution")
+        return 0 if status=="PASS" else 1
+
+if __name__=="__main__":
+    if sys.argv[1:]==["--selftest"]:
+        selftest()
+    elif not sys.argv[1:]:
+        try:sys.exit(main())
+        except Exception as e:
+            emit("BLOCKED_PRECONDITION",reason=str(e),Product_effect="NONE")
+            sys.exit(2)
+    else:
+        sys.exit(2)
