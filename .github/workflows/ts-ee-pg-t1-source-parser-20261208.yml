@@ -1,0 +1,54 @@
+name: Attendance T1 exact source parser only (NONPRODUCT)
+on:
+  push:
+    branches:
+      - experiment/ts-ee-pg-transport-preflight-20261208-001
+    paths:
+      - .github/workflows/ts-ee-pg-t1-source-parser-20261208.yml
+permissions:
+  contents: read
+jobs:
+  parser:
+    if: github.repository == 'mauedgar/ts-execution-lab' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Checkout exact parser candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Compile inert sources without import or execution
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git cat-file -p HEAD | sed -n '/^$/q;s/^parent //p')" = "35c723a1493370182b1dc063f59b58c8f7d1ed9c"
+          cd experiments/ts-ee-pg-native-transport-20261208-001/source-diagnostic
+          test "$(git hash-object t1_source_only.py)" = "ec47f134306fa9769e766059ca85cecf01dbe7e8"
+          test "$(git hash-object checks.py)" = "6d712739f260c5a712e6e62b9bc2a407cfa938f8"
+          test "$(git hash-object test_checks.py)" = "a37ab8a26a2bbf801db09c715332998da1118db0"
+          python3 -I -B - <<'PY'
+          import ast, hashlib, pathlib, sys
+          files = {"t1_source_only.py": 33243, "checks.py": 1745, "test_checks.py": 2027}
+          for name, expected in files.items():
+              data = pathlib.Path(name).read_bytes()
+              assert len(data) == expected
+              assert data.isascii()
+              compile(data, name, "exec")
+              print("PARSER_PASS", name, len(data), hashlib.sha256(data).hexdigest())
+          data = pathlib.Path("t1_source_only.py").read_bytes()
+          tree = ast.parse(data)
+          constants = {}
+          for node in tree.body:
+              if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                  if node.targets[0].id in {"PROBE","SINK","DNS","ATTEMPT"}:
+                      constants[node.targets[0].id] = ast.literal_eval(node.value)
+          assert constants["ATTEMPT"] == "UNADMITTED_SOURCE_ONLY"
+          assert b'SOURCE_ONLY_NOT_ADMITTED' in data
+          for name in ("PROBE","SINK","DNS"):
+              compile(constants[name], "<" + name + ">", "exec")
+              print("EMBEDDED_PARSER_PASS", name)
+          print("PYTHON", sys.version.split()[0])
+          print("T1_SOURCE_PARSER_ONLY_PASS; no candidate import, execution, native fixture or Product effect")
+          PY
