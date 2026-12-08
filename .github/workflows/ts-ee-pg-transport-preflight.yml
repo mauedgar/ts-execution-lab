@@ -1,0 +1,56 @@
+name: TS EE isolated PG transport admission preflight
+on:
+  push:
+    branches:
+      - experiment/ts-ee-pg-transport-preflight-20261208-001
+    paths:
+      - .github/workflows/ts-ee-pg-transport-preflight.yml
+permissions: {}
+jobs:
+  admission:
+    if: github.repository == 'mauedgar/ts-execution-lab' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Exact disposable Linux and local engine preconditions
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'echo "PREFLIGHT_BLOCKED line=$LINENO; fixture_effect=NONE"' ERR
+          echo 'attempt=TS-EE-009-PG-T1-HOSTED-PREFLIGHT-A001'
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test -z "${DOCKER_HOST:-}"
+          test -z "${DOCKER_CONTEXT:-}"
+          test "$(docker context show)" = default
+          test "$(docker context inspect default --format '{{.Endpoints.docker.Host}}')" = unix:///var/run/docker.sock
+          test -S /var/run/docker.sock
+          test "$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')" = linux/amd64
+          docker version --format 'docker_server={{.Server.Version}}'
+          sudo -n true
+          daemon="$(pidof dockerd)"
+          [[ "$daemon" =~ ^[0-9]+$ ]]
+          caller_ns="$(readlink /proc/self/ns/net)"
+          daemon_ns="$(sudo -n readlink "/proc/$daemon/ns/net")"
+          test "$caller_ns" = "$daemon_ns"
+          printf 'namespace_equal=%s\n' "$caller_ns"
+          for tool in ip iptables ip6tables ss openssl psql python3 setpriv timeout; do
+            command -v "$tool" >/dev/null
+            printf 'tool_available=%s\n' "$tool"
+          done
+          sudo -n iptables --version
+          sudo -n ip6tables --version
+          sudo -n iptables -S DOCKER-USER
+          sudo -n iptables -S FORWARD | grep -F -- '-j DOCKER-USER'
+          test "$(sysctl -n net.ipv4.ip_forward)" = 1
+          test -z "$(ss -H -ltn '( sport = :5432 )')"
+          test -z "$(docker ps -q)"
+          echo 'local_engine_and_namespace_preflight=PASS'
+      - name: Verify pinned public PostgreSQL image descriptor only
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'echo "IMAGE_DESCRIPTOR_BLOCKED line=$LINENO; fixture_effect=NONE"' ERR
+          image='docker.io/library/postgres@sha256:a197bcc7150b0a7e35796ef0c110693cba6edd41e92b564cc50b976f17532423'
+          docker manifest inspect --verbose "$image" | python3 -c 'import json,sys; x=json.load(sys.stdin); rows=x if isinstance(x,list) else [x]; assert len(rows)==1; d=rows[0]["Descriptor"]; p=d["platform"]; assert p["os"]=="linux" and p["architecture"]=="amd64"; assert d["digest"]=="sha256:a197bcc7150b0a7e35796ef0c110693cba6edd41e92b564cc50b976f17532423"; m=rows[0].get("OCIManifest") or rows[0].get("SchemaV2Manifest"); assert isinstance(m,dict) and m["schemaVersion"]==2; assert m["config"]["digest"].startswith("sha256:"); print("EXACT_PUBLIC_IMAGE_DESCRIPTOR_PASS")'
+          echo 'HOSTED_PREFLIGHT_PASS_ONLY; no image pull, fixture, firewall change, product checkout or transport qualification'
