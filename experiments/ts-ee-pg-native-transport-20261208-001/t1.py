@@ -60,7 +60,7 @@ def inventory():
 
 def firewall():
     # Preserve chain policies and ordered rule semantics, excluding counters/timestamps.
-    return {t: "\n".join(l for l in out(t).splitlines()
+    return {t: "\n".join(re.sub(r"\[\d+:\d+\]$", "[0:0]", l) for l in out(t).splitlines()
                         if l.startswith(("*", ":", "-A ", "COMMIT")))
             for t in ("iptables-save", "ip6tables-save")}
 
@@ -100,6 +100,7 @@ def preflight():
     need(not out("ss", "-H", "-ltn", "( sport = :5432 )"), "PG_PORT_OCCUPIED")
     need(call("getent", "passwd", str(UID), check=False).returncode == 2, "UID_COLLISION")
     need(call("getent", "group", str(UID), check=False).returncode == 2, "GID_COLLISION")
+    need(not any(str(UID) in line.split() for line in out("ps","-eo","uid=,gid=").splitlines()), "ACTIVE_UID_COLLISION")
     for link in (BR, VH, VP):
         need(call("ip", "link", "show", "dev", link, check=False).returncode != 0, "LINK_COLLISION")
     need(PEER not in [x.split()[0] for x in out("ip", "netns", "list").splitlines()], "NAMESPACE_COLLISION")
@@ -132,7 +133,9 @@ s=socket.socket(socket.AF_INET6 if family=='6' else socket.AF_INET,socket.SOCK_S
 s.settimeout(2)
 try:
  if proto=='tcp':
-  s.connect((addr,int(port)));s.sendall(b't1');data=s.recv(16)
+  s.connect((addr,int(port)))
+  if mode=='deny':sys.exit(3)
+  s.sendall(b't1');data=s.recv(16)
  else:
   s.sendto(b't1',(addr,int(port)));data=s.recv(16)
 except (OSError,TimeoutError):
@@ -212,11 +215,15 @@ def main():
     run = os.environ["GITHUB_RUN_ID"]
     need(bool(re.fullmatch(r"\d+", run)), "RUN_ID")
     # Image acquisition is the only external fixture preparation; never use a floating tag.
-    call("docker", "pull", "--platform", "linux/amd64", IMAGE, timeout=150)
-    image = json.loads(out("docker", "image", "inspect", IMAGE))[0]
-    need(image["Os"] == "linux" and image["Architecture"] == "amd64" and
-         any(x.endswith(IMAGE.split("@")[1]) for x in image["RepoDigests"]), "IMAGE_PIN")
-    emit("IMAGE_ACQUIRED", image_id=image["Id"], digest=IMAGE.split("@")[1])
+    try:
+        call("docker", "pull", "--platform", "linux/amd64", IMAGE, timeout=150)
+        image = json.loads(out("docker", "image", "inspect", IMAGE))[0]
+        need(image["Os"] == "linux" and image["Architecture"] == "amd64" and
+             any(x.endswith(IMAGE.split("@")[1]) for x in image["RepoDigests"]), "IMAGE_PIN")
+    except Exception as e:
+        emit("IMAGE_ACQUISITION_BLOCKED", reason=str(e), image_effect="UNKNOWN", fixture_effect="NONE", Product_effect="NONE")
+        return 2
+    emit("IMAGE_ACQUIRED", image_id=image["Id"], digest=IMAGE.split("@")[1], image_effect="CONFIRMED")
     baseline, base_fw = inventory(), firewall()
     temp = pathlib.Path(tempfile.mkdtemp(prefix="ts-ee-t1-"))
     # Only this create-only temporary root is ever removed.
@@ -224,11 +231,13 @@ def main():
     rules, children = [], []
     nid = cid = None
     peer_created = veth_created = False
+    peer_inode = veth_index = None
     effect_unknown = False
     failure = None
 
     def rule(tool, chain, tag, *match):
-        spec = [*match, "-m", "comment", "--comment", TAG + "-" + tag]
+        need(match[-2]=="-j","RULE_TARGET")
+        spec = [*match[:-2], "-m", "comment", "--comment", TAG + "-" + tag, *match[-2:]]
         need(call(tool, "-w", "-C", chain, *spec, check=False).returncode == 1, "RULE_EXISTS_OR_UNAVAILABLE")
         # Record intent before insertion; cleanup reconciles exact tagged rule existence.
         rules.append((tool,chain,spec))
@@ -240,12 +249,12 @@ def main():
         need(len(lines)==1 and lines[0].split()[0].isdigit(), "COUNTER_ID")
         return int(lines[0].split()[0])
     def sink(prefix, addr, kind, label):
-        f = open(temp/(label+".log"),"w+")
-        p = subprocess.Popen([*prefix,sys.executable,"-u","-c",SINK,addr,kind],stdout=f,stderr=f)
+        log=temp/(label+".log")
+        f=log.open("x")
+        p=subprocess.Popen([*prefix,sys.executable,"-u","-c",SINK,addr,kind],stdout=f,stderr=f)
         children.append((p,f))
         for _ in range(30):
-            f.seek(0)
-            if f.readline().strip()=="READY": return f
+            if log.read_text().splitlines()[:1]==["READY"]: return log
             need(p.poll() is None,"SINK_EXIT")
             time.sleep(.1)
         raise RuntimeError("SINK_READY")
@@ -315,7 +324,9 @@ def main():
         # Local-only peer for actual forwarded traffic; it has no default route.
         effect_unknown=True
         call("ip","netns","add",PEER);peer_created=True
+        peer_inode=os.stat("/run/netns/"+PEER).st_ino
         call("ip","link","add",VH,"type","veth","peer","name",VP);veth_created=True
+        veth_index=json.loads(out("ip","-j","link","show","dev",VH))[0]["ifindex"]
         call("ip","link","set",VP,"netns",PEER)
         call("ip","addr","add",HOST+"/30","dev",VH);call("ip","link","set",VH,"up")
         call("ip","-n",PEER,"addr","add",REMOTE+"/30","dev",VP)
@@ -348,6 +359,7 @@ def main():
             # Actual listeners first, then denied traffic and rule counters.
             probe([],4,proto,GW,"allow")
             probe([],4,proto,REMOTE,"allow")
+            probe([],6,proto,"::1","allow")
             probe(probe_prefix(restricted=True),4,proto,"127.0.0.1","allow")
             denied(probe_prefix(restricted=True),4,proto,GW,"iptables","OUTPUT","uid-deny")
             denied(probe_prefix(restricted=True),6,proto,"::1","ip6tables","OUTPUT","uid-v6")
@@ -368,7 +380,7 @@ def main():
         probe(probe_prefix(peer=True),4,"tcp",HOST,"deny",5432)
         for proto in ("udp","tcp"):
             call(*probe_prefix(pid=pid),sys.executable,"-c",DNS,proto,"127.0.0.11",timeout=8)
-        dnslog.seek(0);dnsseen=dnslog.read()
+        dnsseen=dnslog.read_text()
         need("DNS_UDP\n" in dnsseen and "DNS_TCP\n" in dnsseen,"LOCAL_DNS_SINK")
         emit("DNS_AND_IPV6_PASS",explicit_resolver=GW,embedded="127.0.0.11",ipv6_disabled=True)
         admin("REVOKE ALL ON DATABASE postgres FROM PUBLIC; CREATE ROLE t1_lease LOGIN PASSWORD 'synthetic-t1-only' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION; GRANT CONNECT ON DATABASE postgres TO t1_lease; REVOKE CREATE ON SCHEMA public FROM PUBLIC; ALTER ROLE t1_lease SET default_transaction_read_only=on")
@@ -406,11 +418,30 @@ def main():
                 verify_owner("container",cid,run)
                 call("docker","rm","-fv",cid,timeout=30)
             clean("container",drop_c)
+        # Prove all fixture containers absent before releasing containment.
+        # A failed inventory query is not absence; retain guards on uncertainty.
+        fixture_absent=False
+        try:
+            fixture_absent=inventory()["containers"]==baseline["containers"]
+            need(fixture_absent,"CONTAINER_INVENTORY_DRIFT")
+        except BaseException as e:errors.append("container_absence:"+str(e))
         if peer_created:
-            clean("peer",lambda:call("ip","netns","del",PEER))
-        if veth_created and call("ip","link","show","dev",VH,check=False).returncode==0:
-            clean("veth",lambda:call("ip","link","del",VH))
-        for tool,chain,spec in reversed(rules):
+            def drop_peer():
+                need(peer_inode is not None and os.stat("/run/netns/"+PEER).st_ino==peer_inode,"PEER_OWNER")
+                call("ip","netns","del",PEER)
+            clean("peer",drop_peer)
+        if veth_created:
+            def drop_veth():
+                p=call("ip","-j","link","show","dev",VH,check=False)
+                if p.returncode==0:
+                    need(veth_index is not None and json.loads(p.stdout)[0]["ifindex"]==veth_index,"VETH_OWNER")
+                    call("ip","link","del",VH)
+                else:
+                    need(p.returncode==1 and "does not exist" in p.stderr,"VETH_ABSENCE_UNPROVEN")
+            clean("veth",drop_veth)
+        if not fixture_absent:
+            errors.append("CONTAINMENT_RETAINED_UNCERTAIN_FIXTURE")
+        for tool,chain,spec in reversed(rules if fixture_absent else []):
             def drop_rule(tool=tool,chain=chain,spec=spec):
                 current=out(tool,"-w","-S",chain)
                 tag=spec[spec.index("--comment")+1]
@@ -421,12 +452,15 @@ def main():
                     call(tool,"-w","-D",chain,*spec)
                     need(not any(tag in l for l in out(tool,"-w","-S",chain).splitlines()),"RULE_RESIDUAL")
             clean("rule",drop_rule)
-        if nid and re.fullmatch(r"[a-f0-9]{64}",nid):
+        if fixture_absent and nid and re.fullmatch(r"[a-f0-9]{64}",nid):
             def drop_n():
                 n=verify_owner("network",nid,run);need(not n["Containers"],"NETWORK_FOREIGN_MEMBER")
                 call("docker","network","rm",nid)
             clean("network",drop_n)
-        clean("temp",lambda:shutil.rmtree(temp))
+        if fixture_absent:
+            clean("temp",lambda:shutil.rmtree(temp))
+        else:
+            errors.append("FIXTURE_TEMP_RETAINED")
         clean("inventory",lambda:need(inventory()==baseline,"INVENTORY_DRIFT"))
         clean("firewall",lambda:need(firewall()==base_fw,"FIREWALL_DRIFT"))
         clean("links",lambda:need(all(call("ip","link","show","dev",x,check=False).returncode!=0 for x in (BR,VH,VP)),"LINK_RESIDUAL"))
