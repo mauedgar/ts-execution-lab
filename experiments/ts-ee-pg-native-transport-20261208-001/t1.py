@@ -10,6 +10,8 @@ import shutil
 import socket
 import struct
 import subprocess
+import signal
+import threading
 import sys
 import tempfile
 import time
@@ -45,7 +47,8 @@ def out(*args, **kw):
     return call(*args, **kw).stdout.strip()
 
 def emit(kind, **fields):
-    print(json.dumps({"attempt": ATTEMPT, "kind": kind, **fields}, sort_keys=True), flush=True)
+    print(json.dumps({"attempt": ATTEMPT, "kind": kind, "run_id":os.environ.get("GITHUB_RUN_ID"),
+                      "run_attempt":os.environ.get("GITHUB_RUN_ATTEMPT"), **fields}, sort_keys=True), flush=True)
 
 def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
@@ -84,6 +87,9 @@ def preflight():
          os.environ.get("RUNNER_OS") == "Linux" and
          os.environ.get("RUNNER_ARCH") == "X64", "HOSTED_OWNER_BINDING")
     need(not any(os.environ.get(k) for k in ("DOCKER_HOST", "DOCKER_CONTEXT")), "DOCKER_OVERRIDE")
+    config=pathlib.Path(os.environ.get("DOCKER_CONFIG",""))
+    need(config.is_absolute() and config.is_dir() and not config.is_symlink() and
+         not any(config.iterdir()),"ANONYMOUS_DOCKER_CONFIG")
     need(out("docker", "context", "show") == "default", "DOCKER_CONTEXT")
     need(out("docker", "context", "inspect", "default", "--format", "{{.Endpoints.docker.Host}}") ==
          "unix:///var/run/docker.sock", "DOCKER_ENDPOINT")
@@ -207,7 +213,25 @@ def selftest():
     need(ipaddress.ip_address(GW) in ipaddress.ip_network(SUBNET), "GW_SUBNET")
     need(not ipaddress.ip_network(SUBNET).overlaps(ipaddress.ip_network(PEER_NET)), "SUBNET_OVERLAP")
     need(all(len(x)<=15 for x in (BR,VH,VP)), "INTERFACE_LENGTH")
-    emit("SOURCE_SELFTEST_PASS", scope="syntax_and_static_constants_only")
+    # A listening but silent TCP endpoint must not satisfy the negative oracle.
+    with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1",0));listener.listen(1)
+        port=listener.getsockname()[1]
+        listener.settimeout(5)
+        def silent():
+            with listener.accept()[0]:
+                time.sleep(.2)
+        thread=threading.Thread(target=silent)
+        thread.start()
+        try:
+            p=call(sys.executable,"-c",PROBE,"4","tcp","127.0.0.1",str(port),"deny",check=False,timeout=5)
+            need(p.returncode==3,"FALSE_TCP_DENY")
+        finally:
+            thread.join(6)
+            need(not thread.is_alive(),"SOURCE_TEST_THREAD")
+    # Positive/negative local echo and local DNS wire response in a separate
+    # unprivileged process are covered by the runtime's real listener oracles.
+    emit("SOURCE_SELFTEST_PASS", scope="syntax_static_constants_and_tcp_accept_negative_control")
 
 def main():
     selftest()
@@ -225,6 +249,7 @@ def main():
         return 2
     emit("IMAGE_ACQUIRED", image_id=image["Id"], digest=IMAGE.split("@")[1], image_effect="CONFIRMED")
     baseline, base_fw = inventory(), firewall()
+    emit("BASELINE",inventory=baseline,firewall_sha256={k:digest(v) for k,v in base_fw.items()})
     temp = pathlib.Path(tempfile.mkdtemp(prefix="ts-ee-t1-"))
     # Only this create-only temporary root is ever removed.
     os.chmod(temp, 0o755)
@@ -464,10 +489,19 @@ def main():
         clean("inventory",lambda:need(inventory()==baseline,"INVENTORY_DRIFT"))
         clean("firewall",lambda:need(firewall()==base_fw,"FIREWALL_DRIFT"))
         clean("links",lambda:need(all(call("ip","link","show","dev",x,check=False).returncode!=0 for x in (BR,VH,VP)),"LINK_RESIDUAL"))
-        emit("CLEANUP",status="PASS" if not errors and not effect_unknown else "UNKNOWN",errors=errors,
+        after_inv=after_fw=None
+        try:
+            after_inv=inventory()
+            after_fw={k:digest(v) for k,v in firewall().items()}
+        except BaseException as e:
+            errors.append("final_readback:"+str(e))
+        cleanup_ok=not errors and not effect_unknown
+        emit("CLEANUP",status="PASS" if cleanup_ok else "UNKNOWN",errors=errors,
+             inventory_after=after_inv,firewall_after_sha256=after_fw,
              firewall_baseline_sha256={k:digest(v) for k,v in base_fw.items()})
-        status="PASS" if not failure and not errors and not effect_unknown else "FAILED_OR_UNKNOWN"
+        status="PASS" if not failure and cleanup_ok else ("FAIL_CLEANUP_CONFIRMED" if cleanup_ok else "STOP_RECONCILE_UNKNOWN")
         emit("TERMINAL",status=status,reason=failure,cleanup_errors=errors,Product_effect="NONE",
+             network_id=nid,container_id=cid,fixture_absent=fixture_absent,
              scope="synthetic transport only; no Product execution")
         return 0 if status=="PASS" else 1
 
@@ -475,6 +509,9 @@ if __name__=="__main__":
     if sys.argv[1:]==["--selftest"]:
         selftest()
     elif not sys.argv[1:]:
+        def interrupted(sig, frame):
+            raise InterruptedError("SIGNAL_"+str(sig))
+        signal.signal(signal.SIGTERM,interrupted)
         try:sys.exit(main())
         except Exception as e:
             emit("BLOCKED_PRECONDITION",reason=str(e),Product_effect="NONE")
