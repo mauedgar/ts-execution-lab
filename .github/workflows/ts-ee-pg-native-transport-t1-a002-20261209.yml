@@ -1,0 +1,83 @@
+name: Attendance C010 T1 native transport A002 (NONPRODUCT)
+on:
+  push:
+    branches: [experiment/ts-ee-pg-transport-preflight-20261208-001]
+    paths: ['.github/workflows/ts-ee-pg-native-transport-t1-a002-20261209.yml']
+permissions:
+  contents: read
+jobs:
+  t1:
+    if: github.repository == 'mauedgar/ts-execution-lab' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Checkout exact dispatch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Checkout separately pinned native source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: b3e181fc1bcb6dcd0af02f67830c3275b0ce43a8
+          path: t1-source
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Integrity and exact native executable parser
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$(git cat-file -p HEAD | sed -n '/^$/q;s/^parent //p')" = "b3e181fc1bcb6dcd0af02f67830c3275b0ce43a8"
+          test "$(git -C t1-source rev-parse HEAD)" = "b3e181fc1bcb6dcd0af02f67830c3275b0ce43a8"
+          test -z "$(git -C t1-source status --porcelain --untracked-files=all)"
+          test "$(git -C t1-source hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/native-admitted/t1_native.py')" = "0728288d62fa03186f69d2a60608efa51e85d3cf"
+          test "$(git -C t1-source hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/native-admitted/checks.py')" = "fe8b5c5914e7393bc8f52584a3feba68daed07b4"
+          test "$(git hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/native-wrapper/wrapper.py')" = "2384acdd16085a838b81abba8ab48d5aeaa12013"
+          python3 -I -B - <<'PY'
+          import ast, hashlib, pathlib
+          root=pathlib.Path('t1-source/experiments/ts-ee-pg-native-transport-20261208-001/native-admitted')
+          files={root/'t1_native.py':('d43e09c58667f6bad1e36372de30a98b8dcfd51d8578f99180aa0175ac888df6',40737),root/'checks.py':('ddfe552168b0147aa89fb170815f24a16804fd70aa294603b307043539b92b43',7294),pathlib.Path('experiments/ts-ee-pg-native-transport-20261208-001/native-wrapper/wrapper.py'):('b2c71f02d6be5b573d8a38e7170041df631d0337b347746a1268153a3deba782',9802)}
+          assert {p.name for p in root.iterdir()}=={'t1_native.py','checks.py'}
+          trees={}
+          for p,(digest,size) in files.items():
+              data=p.read_bytes()
+              assert len(data)==size and hashlib.sha256(data).hexdigest()==digest
+              compile(data,str(p),'exec')
+              trees[p.name]=ast.parse(data)
+              print('PARSER_PASS',p.name,size,digest)
+          r=trees['t1_native.py']
+          values={n.targets[0].id:ast.literal_eval(n.value) for n in r.body if isinstance(n,ast.Assign) and isinstance(n.targets[0],ast.Name) and n.targets[0].id in {'ATTEMPT','PROBE','SINK','DNS'}}
+          assert values['ATTEMPT']=='ATTENDANCE-C010-T1-HOSTED-A002'
+          for name in ('PROBE','SINK','DNS'):
+              compile(values[name],name,'exec')
+              print('EMBEDDED_PARSER_PASS',name)
+          fn=next(n for n in r.body if isinstance(n,ast.FunctionDef) and n.name=='restricted_identity')
+          code=next(ast.literal_eval(n.value) for n in fn.body if isinstance(n,ast.Assign) and n.targets[0].id=='code')
+          compile(code,'restricted_identity','exec')
+          print('EMBEDDED_PARSER_PASS restricted_identity')
+          # Verify exact added handler raises on a simulated signal, without
+          # importing candidate or installing a host signal handler.
+          handler=next(n for n in ast.walk(r) if isinstance(n,ast.FunctionDef) and n.name=='interrupted')
+          env={}
+          exec(compile(ast.fix_missing_locations(ast.Module(body=[handler],type_ignores=[])),'<handler>','exec'),env)
+          for sig in (2,15):
+              try:env['interrupted'](sig,None)
+              except InterruptedError as e:assert str(e)=='SIGNAL_'+str(sig)
+              else:raise AssertionError('SIGNAL_HANDLER_RETURNED')
+          calls=[n for n in ast.walk(r) if isinstance(n,ast.Call) and ast.unparse(n.func)=='signal.signal']
+          assert {ast.unparse(n.args[0]) for n in calls}=={'signal.SIGTERM','signal.SIGINT'}
+          print('BOUND_SIGNAL_DELTA_PASS')
+          print('T1_EXACT_FINAL_BINDING_PARSER_PASS')
+          PY
+      - name: Execute one scoped native transport qualification
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$(git hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/native-wrapper/wrapper.py')" = "2384acdd16085a838b81abba8ab48d5aeaa12013"
+          test "$(git -C t1-source hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/native-admitted/t1_native.py')" = "0728288d62fa03186f69d2a60608efa51e85d3cf"
+          test "$(git -C t1-source hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/native-admitted/checks.py')" = "fe8b5c5914e7393bc8f52584a3feba68daed07b4"
+          sudo -n env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C.UTF-8 GITHUB_ACTIONS="$GITHUB_ACTIONS" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" RUNNER_OS="$RUNNER_OS" RUNNER_ARCH="$RUNNER_ARCH" RUNNER_TEMP="$RUNNER_TEMP" /usr/bin/python3 -I -B 'experiments/ts-ee-pg-native-transport-20261208-001/native-wrapper/wrapper.py'
