@@ -1,0 +1,56 @@
+name: Attendance T1 repaired source parser only (NONPRODUCT)
+on:
+  push:
+    branches: [experiment/ts-ee-pg-transport-preflight-20261208-001]
+    paths: ['.github/workflows/ts-ee-pg-t1-source-repair-parser-20261208.yml']
+permissions:
+  contents: read
+jobs:
+  parser:
+    if: github.repository == 'mauedgar/ts-execution-lab' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Checkout exact repaired inert candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Parse exact repaired files without importing or executing
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git cat-file -p HEAD | sed -n '/^$/q;s/^parent //p')" = "a94ae17a8f4f05eab7cffafd40b4365343c6b2df"
+          cd experiments/ts-ee-pg-native-transport-20261208-001/source-repair
+          test "$(git hash-object t1_source_only.py)" = "ce570aec9a70749485832051bae6f4915eac4175"
+          test "$(git hash-object checks.py)" = "fe8b5c5914e7393bc8f52584a3feba68daed07b4"
+          test "$(git hash-object test_repaired_checks.py)" = "17a13edba178ab9640ffbfca7a0726f4db088ac8"
+          python3 -I -B - <<'PY'
+          import ast, hashlib, pathlib, sys
+          files = {"t1_source_only.py": 38165, "checks.py": 7294, "test_repaired_checks.py": 3979}
+          for name, expected in files.items():
+              data = pathlib.Path(name).read_bytes()
+              assert len(data) == expected
+              compile(data, name, "exec")
+              print("PARSER_PASS", name, len(data), hashlib.sha256(data).hexdigest())
+          data = pathlib.Path("t1_source_only.py").read_bytes()
+          tree = ast.parse(data)
+          constants = {}
+          for node in tree.body:
+              if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                  if node.targets[0].id in {"PROBE","SINK","DNS","ATTEMPT"}:
+                      constants[node.targets[0].id] = ast.literal_eval(node.value)
+          assert constants["ATTEMPT"] == "UNADMITTED_SOURCE_ONLY"
+          assert b'SOURCE_ONLY_NOT_ADMITTED' in data
+          for name in ("PROBE","SINK","DNS"):
+              compile(constants[name], "<"+name+">", "exec")
+              print("EMBEDDED_PARSER_PASS", name)
+          # Also parse the restricted-identity witness literal inside its function.
+          fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=="restricted_identity")
+          code=next(ast.literal_eval(n.value) for n in fn.body if isinstance(n,ast.Assign) and n.targets[0].id=="code")
+          compile(code,"<restricted_identity>","exec")
+          print("EMBEDDED_PARSER_PASS", "restricted_identity")
+          print("PYTHON",sys.version.split()[0])
+          print("T1_REPAIRED_SOURCE_PARSER_ONLY_PASS; no candidate import, execution, native fixture or Product effect")
+          PY
