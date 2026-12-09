@@ -1,0 +1,31 @@
+name: Attendance T1 residual AST source checks (NONPRODUCT)
+on:
+  push:
+    branches: [experiment/ts-ee-pg-transport-preflight-20261208-001]
+    paths: ['.github/workflows/ts-ee-pg-t1-residual-source-check-20261209.yml']
+permissions:
+  contents: read
+jobs:
+  residual:
+    if: github.repository == 'mauedgar/ts-execution-lab' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Checkout exact inert residual source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Parse source and test only extracted AST with inert dependencies
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git cat-file -p HEAD | sed -n '/^$/q;s/^parent //p')" = "a7f0a68d9660bce0ce951f0f1e8fa433263924ca"
+          cd experiments/ts-ee-pg-native-transport-20261208-001/source-residual
+          test "$(git hash-object runner_residual.py)" = "5bf171c382c554b39d5fec7e040d88ddebb14f9d"
+          test "$(git hash-object wrapper_residual.py)" = "a50fd24e3b36a89f9225392b51bed0c5658a6c00"
+          test "$(git hash-object test_residual_ast.py)" = "e189ef2f42a3c313d0d05beee6f28e84c227df11"
+          test "$(git hash-object ../source-repair/checks.py)" = "fe8b5c5914e7393bc8f52584a3feba68daed07b4"
+          python3 -I -B test_residual_ast.py
+          echo T1_RESIDUAL_AST_ONLY_PASS
