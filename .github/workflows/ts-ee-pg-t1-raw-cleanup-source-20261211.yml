@@ -1,0 +1,31 @@
+name: Attendance T1 raw cleanup source checks only (NONPRODUCT)
+on:
+  push:
+    branches: [experiment/ts-ee-pg-transport-preflight-20261208-001]
+    paths: ['.github/workflows/ts-ee-pg-t1-raw-cleanup-source-20261211.yml']
+permissions:
+  contents: read
+jobs:
+  source:
+    if: github.repository == 'mauedgar/ts-execution-lab' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Exact parser and pure simulated predicates only
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$(git cat-file -p HEAD | sed -n '/^$/q;s/^parent //p')" = "7b3a0f6e4dd4a6e820004eac11d3143c5f87fc0c"
+          cd 'experiments/ts-ee-pg-native-transport-20261208-001/raw-cleanup-source'
+          test "$(git hash-object 'runner_source_only.py')" = "25722b584e2119f664f6db93ab2f3ec562018814"
+          test "$(git hash-object 'raw_cleanup.py')" = "14d0fa2cff6309ea84d269cc7c9c6a2b923106c8"
+          test "$(git hash-object 'checks.py')" = "fe8b5c5914e7393bc8f52584a3feba68daed07b4"
+          test "$(git hash-object 'test_raw_cleanup.py')" = "959f8945ffe248cccc150fee99d381c5a30a4d6f"
+          python3 -I -B test_raw_cleanup.py
+          echo T1_RAW_CLEANUP_SOURCE_ONLY_PASS
