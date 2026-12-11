@@ -1,0 +1,31 @@
+name: Attendance T1 conditional raw cleanup qualification (NONPRODUCT)
+on:
+  push:
+    branches: [experiment/ts-ee-pg-transport-preflight-20261208-001]
+    paths: ['.github/workflows/ts-ee-pg-t1-raw-genid-residual-20261211.yml']
+permissions:
+  contents: read
+jobs:
+  residual:
+    if: github.repository == 'mauedgar/ts-execution-lab' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Exact identity and parser
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$(git cat-file -p HEAD | sed -n '/^$/q;s/^parent //p')" = "225aa8f5c55b50adb082b5ce8cb2d850a9ab825f"
+          test "$(git hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/raw-genid-residual/probe.py')" = "3c04407f1854c6a2d63ec5c32f811ab687232dcc"
+          python3 -I -B -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); compile(p.read_bytes(),str(p),"exec")' 'experiments/ts-ee-pg-native-transport-20261208-001/raw-genid-residual/probe.py'
+      - name: Qualify nonrecursive generation-conditioned removal in private namespace
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo -n env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C.UTF-8 GITHUB_ACTIONS="$GITHUB_ACTIONS" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" /usr/bin/python3 -I -B "$(realpath 'experiments/ts-ee-pg-native-transport-20261208-001/raw-genid-residual/probe.py')"
