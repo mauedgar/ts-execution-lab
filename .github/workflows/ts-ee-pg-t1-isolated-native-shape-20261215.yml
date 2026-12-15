@@ -1,0 +1,39 @@
+name: Attendance T1 isolated native shape qualification (NONPRODUCT)
+on:
+  push:
+    branches: [experiment/ts-ee-pg-transport-preflight-20261208-001]
+    paths: ['.github/workflows/ts-ee-pg-t1-isolated-native-shape-20261215.yml']
+permissions:
+  contents: read
+concurrency:
+  group: attendance-c010-isolated-shape
+  cancel-in-progress: false
+jobs:
+  shape:
+    if: github.repository == 'mauedgar/ts-execution-lab' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Exact source identity and parser
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "0b76e1378f9b7c6a4f66613722e66ec4cfb75009"
+          test "$(git hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/isolated-native-shape/probe.py')" = "836787748bc8118a91a8c3a3da0b03343b299f08"
+          test "$(git hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/raw-two-rule-residual-source/raw_cleanup.py')" = "28e1765137c944a256313ca72ad2586f954397f6"
+          test "$(git hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/raw-two-rule-residual-source/checks.py')" = "fe8b5c5914e7393bc8f52584a3feba68daed07b4"
+          python3 -I -B -c 'import pathlib,sys; [compile(pathlib.Path(p).read_bytes(),p,"exec") for p in sys.argv[1:]]' 'experiments/ts-ee-pg-native-transport-20261208-001/isolated-native-shape/probe.py' 'experiments/ts-ee-pg-native-transport-20261208-001/raw-two-rule-residual-source/raw_cleanup.py' 'experiments/ts-ee-pg-native-transport-20261208-001/raw-two-rule-residual-source/checks.py'
+          echo SHAPE_EXACT_PARSER_PASS
+      - name: One private namespace, two rules, no Docker
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(git hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/isolated-native-shape/probe.py')" = "836787748bc8118a91a8c3a3da0b03343b299f08"
+          sudo -n env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C.UTF-8 GITHUB_ACTIONS="$GITHUB_ACTIONS" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" RUNNER_OS="$RUNNER_OS" RUNNER_ARCH="$RUNNER_ARCH" /usr/bin/python3 -I -B "$(realpath 'experiments/ts-ee-pg-native-transport-20261208-001/isolated-native-shape/probe.py')"
