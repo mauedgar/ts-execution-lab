@@ -669,11 +669,29 @@ def main():
              historical_functional_witnesses="NOT_REEXECUTED")
         return 0 if status=="PASS_RESIDUAL_LIFECYCLE" else 1
 
-if __name__=="__main__":
-    if sys.argv[1:]==["--selftest"]:
-        selftest()
-    elif not sys.argv[1:]:
+def interrupted(sig, frame):
+    raise InterruptedError("SIGNAL_"+str(sig))
+
+def residual_entry():
+    # Source-only until the separately reviewed binding replaces ATTEMPT
+    # and binds the exact workflow. No fallback to a historical attempt.
+    if (ATTEMPT=="UNADMITTED_SOURCE_ONLY" or
+        re.fullmatch(r"ATTENDANCE-C010-T1-HOSTED-A[0-9]{3}",ATTEMPT) is None or
+        ATTEMPT in ("ATTENDANCE-C010-T1-HOSTED-A001","ATTENDANCE-C010-T1-HOSTED-A002") or
+        os.environ.get("T1_BOUND_ATTEMPT")!=ATTEMPT):
         emit("BLOCKED_PRECONDITION",reason="SOURCE_ONLY_NOT_ADMITTED",Product_effect="NONE")
-        sys.exit(2)
+        return 2
+    signal.signal(signal.SIGTERM,interrupted)
+    signal.signal(signal.SIGINT,interrupted)
+    try:
+        return main()
+    except BaseException as e:
+        emit("TERMINAL",status="STOP_RECONCILE_UNKNOWN",reason=str(e),Product_effect="NONE",
+             scope="residual native terminal reconciliation incomplete")
+        return 1
+
+if __name__=="__main__":
+    if not sys.argv[1:]:
+        sys.exit(residual_entry())
     else:
         sys.exit(2)
