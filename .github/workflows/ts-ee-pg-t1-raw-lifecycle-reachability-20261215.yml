@@ -1,0 +1,30 @@
+name: Attendance T1 residual static reachability correction (NONPRODUCT)
+on:
+  push:
+    branches: [experiment/ts-ee-pg-transport-preflight-20261208-001]
+    paths: ['.github/workflows/ts-ee-pg-t1-raw-lifecycle-reachability-20261215.yml']
+permissions:
+  contents: read
+jobs:
+  residual:
+    if: github.repository == 'mauedgar/ts-execution-lab' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Only failed static criterion, corrected reachability
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "c8933ad98ffd0e87b4d26ec6d07d698fbf9cc8e9"
+          test "$(git rev-parse 'HEAD^'^{tree})" = "87fe9535347a6af3d2a960ea5c7a481e3fc92fde"
+          test "$(git hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/raw-lifecycle-residual-source/runner_source_only.py')" = "6b1abf7945528a00e77aabd503cb4cd18725cd2d"
+          test "$(git hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/raw-lifecycle-wrapper-source/test_reachability_residual.py')" = "7897270e299886a68ddcdfc23c6a27548a10681d"
+          python3 -I -B 'experiments/ts-ee-pg-native-transport-20261208-001/raw-lifecycle-wrapper-source/test_reachability_residual.py'
+          echo T1_RAW_LIFECYCLE_REACHABILITY_RESIDUAL_PASS
