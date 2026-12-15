@@ -1,0 +1,35 @@
+name: Attendance T1 two-rule birth delta source-only (NONPRODUCT)
+on:
+  push:
+    branches: [experiment/ts-ee-pg-transport-preflight-20261208-001]
+    paths: ['.github/workflows/ts-ee-pg-t1-two-rule-source-20261215.yml']
+permissions:
+  contents: read
+jobs:
+  source:
+    if: github.repository == 'mauedgar/ts-execution-lab' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Exact two-rule predicates and evidence delta only
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "426f1dde3b552ce302772eef89f880e6734e55a2"
+          test "$(git rev-parse 'HEAD^'^{tree})" = "e0a07e4133c56bbbbf214a4e19f3e981bd320dc4"
+          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/ts-ee-pg-t1-two-rule-source-20261215.yml"
+          test "$(git hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/raw-two-rule-residual-source/runner_source_only.py')" = "ba73180fb3005d2dfb63fd5d9be464ad53ae2fd3"
+          test "$(git hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/raw-two-rule-residual-source/raw_cleanup.py')" = "28e1765137c944a256313ca72ad2586f954397f6"
+          test "$(git hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/raw-two-rule-residual-source/checks.py')" = "fe8b5c5914e7393bc8f52584a3feba68daed07b4"
+          test "$(git hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/raw-two-rule-source-tests/test_delta.py')" = "30ca92f917e61dcc0dc26abff37c08209413c108"
+          test "$(git hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/raw-lifecycle-residual-source/raw_cleanup.py')" = "9c45bde49a4ad190147d07d30064d5e09900e9fc"
+          python3 -I -B 'experiments/ts-ee-pg-native-transport-20261208-001/raw-two-rule-source-tests/test_delta.py'
+          echo T1_TWO_RULE_SOURCE_DELTA_PASS
