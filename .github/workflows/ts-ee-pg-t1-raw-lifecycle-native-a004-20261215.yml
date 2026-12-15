@@ -1,0 +1,86 @@
+name: Attendance C011 T1 A004 residual Docker lifecycle only (NONPRODUCT)
+on:
+  push:
+    branches: [experiment/ts-ee-pg-transport-preflight-20261208-001]
+    paths: ['.github/workflows/ts-ee-pg-t1-raw-lifecycle-native-a004-20261215.yml']
+permissions:
+  contents: read
+concurrency:
+  group: attendance-c010-t1-a004-residual-native
+  cancel-in-progress: false
+jobs:
+  residual:
+    if: github.repository == 'mauedgar/ts-execution-lab' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Checkout exact dispatch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Checkout separately pinned residual source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: dab2470e5f5e7f7a13bc332d7e4fff7990d77856
+          path: t1-source
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Admission integrity and exact executable parser
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_WORKFLOW_REF" = "mauedgar/ts-execution-lab/.github/workflows/ts-ee-pg-t1-raw-lifecycle-native-a004-20261215.yml@refs/heads/experiment/ts-ee-pg-transport-preflight-20261208-001"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "dab2470e5f5e7f7a13bc332d7e4fff7990d77856"
+          test "$(git rev-parse 'HEAD^'^{tree})" = "23910cde671290b52d57a311869f4ac27bfb5b28"
+          test "$(git -C t1-source rev-parse HEAD)" = "dab2470e5f5e7f7a13bc332d7e4fff7990d77856"
+          test "$(git -C t1-source rev-parse 'HEAD^{tree}')" = "23910cde671290b52d57a311869f4ac27bfb5b28"
+          test -z "$(git -C t1-source status --porcelain --untracked-files=all)"
+          test "$(git hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/raw-two-rule-native-a004-wrapper/wrapper.py')" = "1aefef093a09373ee44969037fbba7ae12392731"
+          test "$(git -C t1-source hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/raw-two-rule-native-a004-source/runner_source_only.py')" = "751a1c5ba0fb2591ba54b54b011ae3b9c8e7a3fc"
+          test "$(git -C t1-source hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/raw-two-rule-native-a004-source/raw_cleanup.py')" = "28e1765137c944a256313ca72ad2586f954397f6"
+          test "$(git -C t1-source hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/raw-two-rule-native-a004-source/checks.py')" = "fe8b5c5914e7393bc8f52584a3feba68daed07b4"
+          /usr/bin/python3 -I -B - <<'PY'
+          import ast,hashlib,pathlib
+          root=pathlib.Path('t1-source/experiments/ts-ee-pg-native-transport-20261208-001/raw-two-rule-native-a004-source/')
+          expected={root/'runner_source_only.py':'28ca7eb23c566097b2bdae334d493066cef3cdda1ae410d6790dfd762102868d',root/'raw_cleanup.py':'131e91b9cf9317bb5e69eef28999de5d260c4064f4edfd57f6f8f67fbeaa06b6',root/'checks.py':'ddfe552168b0147aa89fb170815f24a16804fd70aa294603b307043539b92b43',pathlib.Path('experiments/ts-ee-pg-native-transport-20261208-001/raw-two-rule-native-a004-wrapper/wrapper.py'):'7360825073a5bb2084996cb11776154dc5dacd529fe8f9ae83755b59f474eac5'}
+          assert {p.name for p in root.iterdir()}=={'runner_source_only.py','raw_cleanup.py','checks.py'}
+          trees={}
+          for p,h in expected.items():
+              assert p.is_file() and not p.is_symlink()
+              data=p.read_bytes()
+              assert hashlib.sha256(data).hexdigest()==h
+              compile(data,str(p),'exec')
+              trees[p.name]=ast.parse(data)
+              print('A004_PARSER_PASS',p.name,h,flush=True)
+          def const(t,n):
+              return next(ast.literal_eval(a.value) for a in t.body if isinstance(a,ast.Assign) and isinstance(a.targets[0],ast.Name) and a.targets[0].id==n)
+          r,w=trees['runner_source_only.py'],trees['wrapper.py']
+          assert const(r,'ATTEMPT')==const(w,'ATTEMPT')=='ATTENDANCE-C010-T1-HOSTED-A004'
+          assert const(w,'SOURCE_COMMIT')=='dab2470e5f5e7f7a13bc332d7e4fff7990d77856' and const(w,'SOURCE_TREE')=='23910cde671290b52d57a311869f4ac27bfb5b28'
+          assert const(w,'WORKFLOW_REF')=='mauedgar/ts-execution-lab/.github/workflows/ts-ee-pg-t1-raw-lifecycle-native-a004-20261215.yml@refs/heads/experiment/ts-ee-pg-transport-preflight-20261208-001'
+          for n in ('PROBE','SINK','DNS'):
+              compile(const(r,n),n,'exec')
+              print('A004_EMBEDDED_PARSER_PASS',n,flush=True)
+          f=next(n for n in r.body if isinstance(n,ast.FunctionDef) and n.name=='restricted_identity')
+          code=next(ast.literal_eval(n.value) for n in f.body if isinstance(n,ast.Assign) and n.targets[0].id=='code')
+          compile(code,'restricted_identity','exec')
+          print('A004_EMBEDDED_PARSER_PASS restricted_identity',flush=True)
+          print('A004_EXACT_BINDING_PASS',flush=True)
+          PY
+      - name: Execute once on disposable hosted VM
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$(git hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/raw-two-rule-native-a004-wrapper/wrapper.py')" = "1aefef093a09373ee44969037fbba7ae12392731"
+          test "$(sha256sum 'experiments/ts-ee-pg-native-transport-20261208-001/raw-two-rule-native-a004-wrapper/wrapper.py' | cut -d ' ' -f1)" = "7360825073a5bb2084996cb11776154dc5dacd529fe8f9ae83755b59f474eac5"
+          sudo -n env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C.UTF-8 GITHUB_ACTIONS="$GITHUB_ACTIONS" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" RUNNER_OS="$RUNNER_OS" RUNNER_ARCH="$RUNNER_ARCH" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" RUNNER_TEMP="$RUNNER_TEMP" /usr/bin/python3 -I -B 'experiments/ts-ee-pg-native-transport-20261208-001/raw-two-rule-native-a004-wrapper/wrapper.py'
