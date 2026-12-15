@@ -19,7 +19,7 @@ from checks import raw_direct_matches, firewall_delta_summary, exact_link_map, o
 from raw_cleanup import stable_readback,stable_absent,stable_active,restore_residual,generation
 
 IMAGE = "docker.io/library/postgres@sha256:a197bcc7150b0a7e35796ef0c110693cba6edd41e92b564cc50b976f17532423"
-ATTEMPT = "UNADMITTED_SOURCE_ONLY"
+ATTEMPT = "ATTENDANCE-C010-T1-HOSTED-A003"
 # Residual source-only candidate; A001/A002 are immutable. No native binding yet.
 NET = "ts-ee-t1-pg"
 BR = "tst1pg0"
