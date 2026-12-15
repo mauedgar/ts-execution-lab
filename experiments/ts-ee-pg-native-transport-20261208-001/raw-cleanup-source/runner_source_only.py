@@ -16,7 +16,7 @@ import sys
 import stat
 import time
 from checks import raw_direct_matches, firewall_delta_summary, exact_link_map, owned_rule_prefix, final_equality
-from raw_cleanup import read_raw,stable_absent,stable_active,restore_residual
+from raw_cleanup import stable_readback,stable_absent,stable_active,restore_residual
 
 IMAGE = "docker.io/library/postgres@sha256:a197bcc7150b0a7e35796ef0c110693cba6edd41e92b564cc50b976f17532423"
 ATTEMPT = "UNADMITTED_SOURCE_ONLY"
@@ -686,7 +686,8 @@ def main():
             # children joined, exact container/network teardown already verified.
             release_allowed=clean("raw-structure",lambda:restore_residual(
                 out=out,firewall=firewall,inventory=inventory,baseline=baseline,base_fw=base_fw,
-                birth=raw_birth,namespace=raw_namespace,run=run,attempt=ATTEMPT,emit=emit))
+                birth=raw_birth,namespace=raw_namespace,run=run,attempt=ATTEMPT,emit=emit,
+                fixture_links=links,owned_links=(BR,VH,VP),temp_absent=absent_temp))
         if not release_allowed:
             # These are retention candidates, not assertions that every named
             # resource exists. No guessed ownership or additional mutation.
@@ -701,7 +702,7 @@ def main():
         temp_absent=None
         try:
             after_inv=inventory()
-            observed=firewall()
+            observed,final_raw=stable_readback(out,firewall)
             after_fw={k:digest(v) for k,v in observed.items()}
             final_links=links()
             temp_absent=absent_temp()
@@ -710,7 +711,7 @@ def main():
                     emit("FIREWALL_DELTA",tool=table,**firewall_delta_summary(base_fw[table],observed[table],
                          known=known_rules[table],scope=(BR,PG,PORT)))
             errors.extend(final_equality(baseline,base_fw,after_inv,observed,final_links,(BR,VH,VP),temp_absent))
-            need(read_raw(out)==[],"RAW_NATIVE_FINAL_RESIDUAL")
+            need(final_raw==[],"RAW_NATIVE_FINAL_RESIDUAL")
         except BaseException as e:
             errors.append("final_readback:"+str(e))
         cleanup_ok=not errors and not pending and joined and release_allowed and image_effect!="UNKNOWN"

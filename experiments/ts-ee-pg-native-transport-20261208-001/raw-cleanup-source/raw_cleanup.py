@@ -174,18 +174,35 @@ def validate_empty_residual(base,current,objects,birth):
          {'chain':birth['chain']} in objects,'RAW_RETAINED_IDENTITY')
     return birth['table']['handle'],birth['chain']['handle']
 
-def restore_residual(*,out,firewall,inventory,baseline,base_fw,birth,namespace,run,attempt,emit):
+def stable_readback(out,firewall):
+    # Canonical IPv4/IPv6 and native raw belong to one finite generation window.
+    gen=generation()
+    observed=firewall()
+    objects=read_raw(out)
+    need(generation()==gen,'RAW_READBACK_GENERATION_DRIFT')
+    return observed,objects
+
+def require_fixture_absence(fixture_links,owned_links,temp_absent):
+    # fixture_links is the runner's existing exact link-map observer.
+    need(not set(fixture_links()).intersection(owned_links) and temp_absent() is True,
+         'RAW_FIXTURE_LINK_OR_TEMP_RESIDUAL')
+
+def restore_residual(*,out,firewall,inventory,baseline,base_fw,birth,namespace,run,attempt,emit,
+                     fixture_links,owned_links,temp_absent):
     need(inventory()==baseline,'RAW_FIXTURE_INVENTORY')
     # Generation encloses the actual readback used for the conditional commit.
     gen=generation()
     observed=firewall();objects=read_raw(out)
     if observed==base_fw and objects==[]:
+        require_fixture_absence(fixture_links,owned_links,temp_absent)
         need(inventory()==baseline and generation()==gen,'RAW_NOOP_DRIFT')
         emit('RAW_RESTORE_NOT_REQUIRED')
         return
     table,chain=validate_empty_residual(base_fw,observed,objects,birth)
+    require_fixture_absence(fixture_links,owned_links,temp_absent)
     need(inventory()==baseline and generation()==gen,'RAW_GENERATION_OR_INVENTORY_DRIFT')
     emit('RAW_RESTORE_INTENT',generation=gen,table=table,chain=chain)
     need(guarded_batch(namespace,run,attempt,emit,gen,table,chain)==0,'RAW_CONDITIONAL_RESTORE_REJECTED')
-    need(firewall()==base_fw and read_raw(out)==[] and inventory()==baseline,'RAW_RESTORE_POSTCONDITION')
+    post_fw,post_raw=stable_readback(out,firewall)
+    need(post_fw==base_fw and post_raw==[] and inventory()==baseline,'RAW_RESTORE_POSTCONDITION')
     emit('RAW_RESTORE_PASS',table=table,chain=chain)

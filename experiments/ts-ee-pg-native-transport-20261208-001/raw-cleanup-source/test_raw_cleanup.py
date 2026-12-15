@@ -64,16 +64,18 @@ class Test(unittest.TestCase):
             self.assertEqual(m.stable_absent(None,lambda:BASE),BASE)
         with patch.object(m,'generation',side_effect=[4,5]),patch.object(m,'read_raw',return_value=[]):
             with self.assertRaisesRegex(RuntimeError,'RAW_ABSENCE_OR_GENERATION_DRIFT'):m.stable_absent(None,lambda:BASE)
-    def exercise(self,fw,objs,gens,ack,expected=None):
+    def exercise(self,fw,objs,gens,ack,expected=None,link_map=None,temp_ok=True):
         mutate=Mock(return_value=ack);events=Mock()
         with patch.object(m,'generation',side_effect=gens),patch.object(m,'read_raw',side_effect=objs),patch.object(m,'guarded_batch',mutate):
-            kwargs=dict(out=None,firewall=Mock(side_effect=fw),inventory=lambda:[],baseline=[],base_fw=BASE,birth=birth(),namespace='inert',run='123',attempt='UNADMITTED_SOURCE_ONLY',emit=events)
+            kwargs=dict(out=None,firewall=Mock(side_effect=fw),inventory=lambda:[],baseline=[],base_fw=BASE,birth=birth(),namespace='inert',run='123',attempt='UNADMITTED_SOURCE_ONLY',emit=events,
+                        fixture_links=lambda:{'lo':1} if link_map is None else link_map,
+                        owned_links=(BR,'tst1host','tst1peer0'),temp_absent=lambda:temp_ok)
             if expected:
                 with self.assertRaisesRegex(RuntimeError,expected):m.restore_residual(**kwargs)
             else:m.restore_residual(**kwargs)
         return mutate,events
     def test_positive_conditional(self):
-        effect,events=self.exercise([EMPTY,BASE],[retained(),[]],[7,7],0)
+        effect,events=self.exercise([EMPTY,BASE],[retained(),[]],[7,7,8,8],0)
         effect.assert_called_once_with('inert','123','UNADMITTED_SOURCE_ONLY',events,7,23,29)
     def test_noop(self):
         effect,events=self.exercise([BASE],[[]],[7,7],0);effect.assert_not_called()
@@ -82,7 +84,36 @@ class Test(unittest.TestCase):
     def test_reject_no_retry(self):
         effect,events=self.exercise([EMPTY],[retained()],[7,7],85,'RAW_CONDITIONAL_RESTORE_REJECTED');self.assertEqual(effect.call_count,1)
     def test_postcondition_required(self):
-        effect,events=self.exercise([EMPTY,EMPTY],[retained()],[7,7],0,'RAW_RESTORE_POSTCONDITION');self.assertEqual(effect.call_count,1)
+        effect,events=self.exercise([EMPTY,EMPTY],[retained(),[]],[7,7,8,8],0,'RAW_RESTORE_POSTCONDITION');self.assertEqual(effect.call_count,1)
+    def test_fixture_link_residual_denies_effect(self):
+        for name in (BR,'tst1host','tst1peer0'):
+            with self.subTest(name=name):
+                effect,events=self.exercise([EMPTY],[retained()],[7],0,'RAW_FIXTURE_LINK_OR_TEMP_RESIDUAL',link_map={'lo':1,name:2})
+                effect.assert_not_called();events.assert_not_called()
+    def test_fixture_temp_residual_denies_effect(self):
+        effect,events=self.exercise([EMPTY],[retained()],[7],0,'RAW_FIXTURE_LINK_OR_TEMP_RESIDUAL',temp_ok=False)
+        effect.assert_not_called();events.assert_not_called()
+    def test_post_ack_nonraw_generation_drift_no_pass(self):
+        effect,events=self.exercise([EMPTY,BASE],[retained(),[]],[7,7,8,9],0,'RAW_READBACK_GENERATION_DRIFT')
+        self.assertEqual(effect.call_count,1)
+        self.assertFalse(any(c.args and c.args[0]=='RAW_RESTORE_PASS' for c in events.call_args_list))
+    def test_final_runner_generation_drift_sticky_unknown(self):
+        # Execute only the exact final observation try and status expressions,
+        # not the runner module, main, cleanup, or any native effect.
+        def assigns(node,name):
+            return isinstance(node,ast.Assign) and any(isinstance(v,ast.Name) and v.id==name for v in node.targets)
+        final_tries=[n for n in ast.walk(rt) if isinstance(n,ast.Try) and any(assigns(v,'after_inv') for v in n.body)]
+        gates=[n for n in ast.walk(rt) if assigns(n,'cleanup_ok')]
+        statuses=[n for n in ast.walk(rt) if assigns(n,'status') and any(isinstance(x,ast.Name) and x.id=='cleanup_ok' for x in ast.walk(n.value))]
+        self.assertEqual((len(final_tries),len(gates),len(statuses)),(1,1,1))
+        env=dict(inventory=lambda:[],firewall=lambda:BASE,out=None,stable_readback=m.stable_readback,
+                 errors=[],pending={},joined=True,release_allowed=True,image_effect='CONFIRMED',failure=None)
+        block=ast.Module(body=[final_tries[0],gates[0],statuses[0]],type_ignores=[])
+        with patch.object(m,'generation',side_effect=[10,11]),patch.object(m,'read_raw',return_value=[]),patch.object(m,'guarded_batch') as effect:
+            exec(compile(block,'final_observation_only','exec'),env)
+            effect.assert_not_called()
+        self.assertEqual(env['errors'],['final_readback:RAW_READBACK_GENERATION_DRIFT'])
+        self.assertFalse(env['cleanup_ok']);self.assertEqual(env['status'],'STOP_RECONCILE_UNKNOWN')
     def test_old_or_unbound_attempt_denied(self):
         with patch.object(m.os,'geteuid',return_value=0),patch.object(m.os,'readlink',return_value='inert'),patch.dict(m.os.environ,{'GITHUB_ACTIONS':'true','GITHUB_REPOSITORY':'mauedgar/ts-execution-lab','GITHUB_RUN_ATTEMPT':'1','GITHUB_RUN_ID':'123'},clear=True):
             for attempt in ('UNADMITTED_SOURCE_ONLY','ATTENDANCE-C010-T1-HOSTED-A002'):
