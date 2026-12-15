@@ -1,0 +1,30 @@
+name: Attendance T1 residual lifecycle and inert binding source checks (NONPRODUCT)
+on:
+  push:
+    branches: [experiment/ts-ee-pg-transport-preflight-20261208-001]
+    paths: ['.github/workflows/ts-ee-pg-t1-raw-lifecycle-source-20261215.yml']
+permissions:
+  contents: read
+jobs:
+  source:
+    if: github.repository == 'mauedgar/ts-execution-lab' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Validate only new residual and inert binding delta
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "e2405d1907835516ddaeed7699c229037c68733c"
+          test "$(git rev-parse 'HEAD^'^{tree})" = "6ab9301228c002958f7bb5794a6eaacf03bf2430"
+          test "$(git hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/raw-lifecycle-wrapper-source/wrapper.py')" = "fe25b9c5a4b7a4257bf149b9f6858988e94d56b6"
+          test "$(git hash-object 'experiments/ts-ee-pg-native-transport-20261208-001/raw-lifecycle-wrapper-source/test_delta.py')" = "c414884b16f0cc80e44285ae6bf19607d62fe174"
+          python3 -I -B 'experiments/ts-ee-pg-native-transport-20261208-001/raw-lifecycle-wrapper-source/test_delta.py'
+          echo T1_RAW_LIFECYCLE_BINDING_SOURCE_ONLY_PASS
