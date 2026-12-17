@@ -150,7 +150,7 @@ Before an effect, verify the current identities/state relevant to that effect:
 
 Never assume a prior observation is still current.
 
-**OpenCode2 local launch binding (Developer ruling 2026-11-13):** OpenCode2 local semantic execution MUST originate in a visible Orca-owned terminal (Windows or WSL) of the already-authorized task worktree and host. Interpret the Developer's unqualified “lanzar OpenCode2” as Orca terminal dispatch; never as bare Commander/PowerShell/WSL inference, detached background CLI or automatic Actions fallback. Reuse the operating procedure in `docs/execution-engineering/ORCA-DEVELOPER-UX-v1.md` §7.1. Commander may perform only independently authorized bounded mechanical preflights; provider-native session/terminal identities and receipts remain mandatory. If Orca binding cannot be verified, stop with `BLOCKED_ORCA_BINDING`. This instruction chooses the local execution surface only: no Product, model, grant or retry authority is added.
+**OpenCode local launch binding (Developer decision 2026-12-17; updates 2026-11-13 routing only):** New local semantic execution belongs to the qualified native Orca surface in the exact authorized host/workspace, with OpenCode as semantic executor. Use canonical `opencode`. A previously determined mechanical delivery to Orca's supported native interface may be carried by an independently permitted transport, including Commander only where the applicable platform/tool restrictions and the exact method allow it. This is not a grant for Commander to execute semantic work or to invoke a model directly. See `ORCA-DEVELOPER-UX-v1.md` §7.1 for the authoritative method and admission conditions. No bare shell semantic fallback, denied-operation rerouting, permission weakening, or replay. If the native binding or permitted delivery surface cannot be established, report `BLOCKED_ORCA_BINDING`. The Developer's approval of this method does not qualify a route or confer Product authority.
 
 ### Bound
 
@@ -278,6 +278,7 @@ Allowed:
 - bounded local tests;
 - fixed git/gh/docker/node/python operations;
 - create/reuse Orca terminals;
+- mechanically deliver a frozen, already-authorized order to Orca's documented native execution interface only under §4 / ORCA-DEVELOPER-UX §7.1, with prequalified transport and exact attempt-specific admission; no direct semantic execution or bypass;
 - one-shot local liveness diagnosis after abnormal wait.
 
 Forbidden:
@@ -288,7 +289,8 @@ Forbidden:
 - source review;
 - interactive code editing;
 - repeated remote polling;
-- post-success semantic review.
+- post-success semantic review;
+- constructing a semantic request on the execution host, direct model invocation, unqualified dispatch, or changing the route to circumvent a refusal.
 
 For generated PowerShell:
 
