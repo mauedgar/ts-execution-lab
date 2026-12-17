@@ -38,7 +38,7 @@ This checkpoint supersedes historical pending E7/MAT-XFORM statements, not the o
 
 ## Outcome: one package per operating system
 
-**Canonical agent/CLI identity: OpenCode V2, CLI command `opencode`.** The term "OpenCode2" in existing TS/Developer launch requests names the v2 agent family, not permission to select an old independent executable or to bypass Orca. Preserve the 2026-11-13 Developer ruling in `ORCA-DEVELOPER-UX-v1.md` §7.1: any *new local semantic* OpenCode invocation MUST originate in a visible, Orca-owned Windows or native WSL terminal attached to the exact authorized host/worktree and attempt. Commander is mechanical preflight/transport only; it does NOT launch semantic inference.
+**Canonical agent/CLI identity: OpenCode, CLI command `opencode` (2.x current family).** Historical "OpenCode2" requests refer to that family, not a separate executable. Follow the 2026-12-17 routing decision in `ORCA-DEVELOPER-UX-v1.md` §7.1: native Orca owns the exact authorized execution; a frozen order may be delivered mechanically only by an independently permitted and qualified route. Commander is never a semantic executor; no direct inference, restriction bypass, or denied-operation rerouting. Historical qualifications and denials retain their original scope.
 
 | Platform | Single canonical package / binary | New launches |
 |---|---|---|
