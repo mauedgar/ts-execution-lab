@@ -1,0 +1,171 @@
+name: TS EE N4 Q1 Authenticode isolated synthetic qualification (NONPRODUCT)
+on:
+  push:
+    branches: ['ee/n4-authenticode-q1-20261221-001']
+    paths: ['.github/workflows/ts-ee-n4-authenticode-q1-20261221-001.yml']
+permissions: {}
+jobs:
+  q1:
+    if: ${{ github.repository == 'mauedgar/ts-execution-lab' && github.ref == 'refs/heads/ee/n4-authenticode-q1-20261221-001' && github.run_attempt == 1 }}
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - name: Synthetic signature, denial and cleanup on disposable runner only
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Require([bool]$Condition, [string]$Code) { if (-not $Condition) { throw $Code } }
+          function PolicyFingerprint {
+            (Get-ExecutionPolicy -List | ForEach-Object { "$($_.Scope)=$($_.ExecutionPolicy)" }) -join ';'
+          }
+          function MarkSyntheticInternet([string]$Path) {
+            Set-Content -LiteralPath $Path -Stream Zone.Identifier -Value "[ZoneTransfer]`nZoneId=3" -Encoding ascii
+            Require ((Get-Content -LiteralPath $Path -Stream Zone.Identifier -Raw) -match '(?m)^ZoneId=3\r?$') 'SYNTHETIC_ZONE_MISSING'
+          }
+          function RequireDenied([string]$Path) {
+            $denied = $false
+            try { $null = & $Path } catch [System.Management.Automation.PSSecurityException] { $denied = $true }
+            Require $denied 'EXPECTED_PSSecurityException_NOT_OBSERVED'
+          }
+          $expectedPolicy = 'MachinePolicy=Undefined;UserPolicy=Undefined;Process=Undefined;CurrentUser=Undefined;LocalMachine=RemoteSigned'
+          $receipt = [ordered]@{
+            request = 'TS-EE-012-N4-AUTHENTICODE-Q1-20261221-001'; attempt = 'A001'
+            run_id = $env:GITHUB_RUN_ID; run_attempt = $env:GITHUB_RUN_ATTEMPT; commit = $env:GITHUB_SHA
+            ref = $env:GITHUB_REF; image_os = $env:ImageOS; image_version = $env:ImageVersion
+            ps_version = [string]$PSVersionTable.PSVersion
+            policy_before = PolicyFingerprint; policy_after = $null; status = 'BLOCKED_PRECONDITION'
+            checks = [ordered]@{}; error_code = $null; cleanup_errors = @()
+            target_effect = 'NONE'; original_observer_effect = 'NONE'
+            expiry_test = 'NOT_RUN'; revocation_test = 'NOT_APPLICABLE_LOCAL_SELF_SIGNED_NO_CRL'
+            identity_separation = 'SAME_EPHEMERAL_PRINCIPAL_TEMPORAL_KEY_REMOVAL_ONLY'
+          }
+          $checks = $receipt.checks
+          $thumb = $null; $keyName = $null; $keyProvider = $null; $rsa = $null; $cert = $null; $public = $null
+          $certificateCreationStarted = $false; $createdDir = $false; $root = $null
+          $stores = @('My','Root','TrustedPublisher'); $storeBaseline = @{}
+          $subject = "CN=TS-EE-Q1-LOCAL-TEST-$([guid]::NewGuid().ToString('N'))"
+          try {
+            Require ($IsWindows -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:RUNNER_OS -eq 'Windows') 'HOST_MISMATCH'
+            Require ($env:ImageOS -eq 'win25-vs2026' -and $env:ImageVersion -eq '20261213.340.1' -and [string]$PSVersionTable.PSVersion -eq '7.6.11') 'Q0_IMAGE_RUNTIME_MISMATCH'
+            Require ($receipt.policy_before -eq $expectedPolicy -and (Get-ExecutionPolicy) -eq 'RemoteSigned') 'Q0_POLICY_MISMATCH'
+            $null = Get-Command New-SelfSignedCertificate, Get-AuthenticodeSignature, Set-AuthenticodeSignature -ErrorAction Stop
+            foreach ($store in $stores) {
+              Require (@(Get-ChildItem "Cert:\CurrentUser\$store" | Where-Object Subject -eq $subject).Count -eq 0) 'SUBJECT_COLLISION'
+              $storeBaseline[$store] = (@(Get-ChildItem "Cert:\CurrentUser\$store" | ForEach-Object Thumbprint | Sort-Object) -join ';')
+            }
+            $checks.preconditions = $true
+            $root = Join-Path $env:RUNNER_TEMP ('ts-ee-q1-' + $env:GITHUB_RUN_ID + '-A001')
+            Require (-not (Test-Path -LiteralPath $root)) 'STAGING_COLLISION'
+            $null = New-Item -ItemType Directory -Path $root; $createdDir = $true
+            $unsigned = Join-Path $root 'unsigned.ps1'
+            $signed = Join-Path $root 'signed.ps1'
+            $altered = Join-Path $root 'altered.ps1'
+            $body = 'Write-Output "TS_EE_Q1_SYNTHETIC_ONLY"'
+            foreach ($file in @($unsigned,$signed)) {
+              Set-Content -LiteralPath $file -Value $body -Encoding utf8NoBOM
+              MarkSyntheticInternet $file
+            }
+            Require ((Get-AuthenticodeSignature -LiteralPath $unsigned).Status -eq 'NotSigned') 'UNSIGNED_STATUS_MISMATCH'
+            RequireDenied $unsigned
+            $checks.unsigned_remote_denied = $true
+            $receipt.status = 'QUALIFICATION_IN_PROGRESS'
+            $certificateCreationStarted = $true
+            $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $subject -CertStoreLocation 'Cert:\CurrentUser\My' -Provider 'Microsoft Software Key Storage Provider' -KeyExportPolicy NonExportable -KeyUsage DigitalSignature -KeyUsageProperty Sign -HashAlgorithm SHA256 -NotAfter (Get-Date).AddMinutes(20)
+            $thumb = $cert.Thumbprint
+            Require ($thumb -match '^[0-9A-F]{40}$' -and $cert.Subject -eq $subject -and $cert.HasPrivateKey) 'CERT_IDENTITY_MISMATCH'
+            $ekuExt = @($cert.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.37' })
+            Require ($ekuExt.Count -eq 1) 'CERT_EKU_EXTENSION_MISMATCH'
+            $eku = @(([System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]$ekuExt[0]).EnhancedKeyUsages | ForEach-Object { $_.Value })
+            Require ($eku.Count -eq 1 -and $eku[0] -eq '1.3.6.1.5.5.7.3.3') 'CERT_EKU_MISMATCH'
+            foreach ($bc in @($cert.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.19' })) { Require (-not ([System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]$bc).CertificateAuthority) 'CERT_CA_NOT_ALLOWED' }
+            $rsa = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($cert)
+            Require ($rsa -is [System.Security.Cryptography.RSACng]) 'KEY_PROVIDER_MISMATCH'
+            $keyName = $rsa.Key.KeyName; $keyProvider = $rsa.Key.Provider
+            Require ([int]$rsa.Key.ExportPolicy -eq 0 -and -not $rsa.Key.IsMachineKey -and -not [string]::IsNullOrEmpty($keyName)) 'KEY_CUSTODY_NOT_ESTABLISHED'
+            $checks.nonexportable_user_key_code_signing_only = $true
+            $receipt.expires_utc = $cert.NotAfter.ToUniversalTime().ToString('o')
+            $public = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($cert.RawData)
+            Require (-not $public.HasPrivateKey) 'PUBLIC_CERT_HAS_PRIVATE_KEY'
+            foreach ($store in @('Root','TrustedPublisher')) {
+              Require (-not (Test-Path "Cert:\CurrentUser\$store\$thumb")) 'TRUST_COLLISION'
+              $x = [System.Security.Cryptography.X509Certificates.X509Store]::new($store,[System.Security.Cryptography.X509Certificates.StoreLocation]::CurrentUser)
+              try { $x.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite); $x.Add($public) } finally { $x.Close(); $x.Dispose() }
+              $readback = Get-Item "Cert:\CurrentUser\$store\$thumb"
+              Require ($readback.Thumbprint -eq $thumb -and -not $readback.HasPrivateKey) 'TRUST_READBACK_MISMATCH'
+            }
+            $checks.exact_public_only_test_trust = $true
+            $beforeHash=(Get-FileHash -LiteralPath $signed -Algorithm SHA256).Hash
+            $signature = Set-AuthenticodeSignature -LiteralPath $signed -Certificate $cert -HashAlgorithm SHA256
+            $afterHash=(Get-FileHash -LiteralPath $signed -Algorithm SHA256).Hash
+            $observed = Get-AuthenticodeSignature -LiteralPath $signed
+            Require ($beforeHash -ne $afterHash -and $signature.Status -eq 'Valid' -and $observed.Status -eq 'Valid' -and $observed.SignerCertificate.Thumbprint -eq $thumb) 'SIGNATURE_NOT_VALID'
+            Require ((Get-Content -LiteralPath $signed -Stream Zone.Identifier -Raw) -match '(?m)^ZoneId=3\r?$') 'SIGNED_ZONE_NOT_PRESERVED'
+            $checks.signature_and_zone_valid = $true
+            $receipt.synthetic_unsigned_sha256 = $beforeHash; $receipt.synthetic_signed_sha256 = $afterHash
+            $signature = $null; $observed = $null; $rsa.Dispose(); $rsa = $null; $cert.Dispose(); $cert = $null
+            Remove-Item -Path "Cert:\CurrentUser\My\$thumb" -DeleteKey
+            Require (-not (Test-Path "Cert:\CurrentUser\My\$thumb") -and -not [System.Security.Cryptography.CngKey]::Exists($keyName,$keyProvider,[System.Security.Cryptography.CngKeyOpenOptions]::UserKey)) 'SIGNER_KEY_NOT_DELETED'
+            $checks.private_key_absent_before_validation = $true
+            Require ((Get-ExecutionPolicy) -eq 'RemoteSigned' -and (PolicyFingerprint) -eq $expectedPolicy) 'POLICY_DRIFT'
+            Require ((Get-AuthenticodeSignature -LiteralPath $signed).Status -eq 'Valid') 'VALID_SIGNATURE_LOST_AFTER_KEY_REMOVAL'
+            $out = @(& $signed)
+            Require ($out.Count -eq 1 -and $out[0] -ceq 'TS_EE_Q1_SYNTHETIC_ONLY') 'SIGNED_BODY_MISMATCH'
+            $checks.signed_remote_execution = $true
+            $signedText = Get-Content -LiteralPath $signed -Raw
+            Require ($signedText.Contains('TS_EE_Q1_SYNTHETIC_ONLY')) 'ALTERATION_SUBJECT_MISSING'
+            $tamperedText = $signedText.Replace('TS_EE_Q1_SYNTHETIC_ONLY','TS_EE_Q1_SYNTHETIC_ALTERED')
+            Require ($tamperedText -cne $signedText) 'ALTERATION_NOT_APPLIED'
+            Set-Content -LiteralPath $altered -Value $tamperedText -NoNewline -Encoding utf8NoBOM
+            MarkSyntheticInternet $altered
+            $receipt.altered_signature_status = [string](Get-AuthenticodeSignature -LiteralPath $altered).Status
+            Require ($receipt.altered_signature_status -ne 'Valid') 'ALTERED_SIGNATURE_VALID'
+            RequireDenied $altered
+            $checks.altered_remote_denied = $true
+            foreach ($store in @('TrustedPublisher','Root')) { Remove-Item -Path "Cert:\CurrentUser\$store\$thumb" }
+            $receipt.after_trust_removal_signature_status = [string](Get-AuthenticodeSignature -LiteralPath $signed).Status
+            Require ($receipt.after_trust_removal_signature_status -ne 'Valid') 'SIGNATURE_TRUST_REMOVAL_NOT_OBSERVED'
+            $checks.trust_removal_observed = $true
+            $receipt.status = 'PASS_CANDIDATE_Q1'
+          } catch {
+            $receipt.error_code = [string]$_.FullyQualifiedErrorId
+            if ($_.Exception.Message -match '^[A-Z0-9_]+$') { $receipt.error_code = $_.Exception.Message }
+            if ($checks.preconditions) { $receipt.status = 'FAIL_Q1' }
+          } finally {
+            if ($rsa) { $rsa.Dispose() }
+            if ($cert) { $cert.Dispose() }
+            if ($public) { $public.Dispose() }
+            if ($thumb -match '^[0-9A-F]{40}$') {
+              foreach ($store in @('TrustedPublisher','Root','My')) {
+                try {
+                  $certPath = "Cert:\CurrentUser\$store\$thumb"
+                  if (Test-Path $certPath) {
+                    Require ((Get-Item $certPath).Subject -eq $subject) 'CLEANUP_IDENTITY_MISMATCH'
+                    if ($store -eq 'My') { Remove-Item -Path $certPath -DeleteKey } else { Remove-Item -Path $certPath }
+                  }
+                  Require (-not (Test-Path $certPath)) 'CLEANUP_CERT_REMAINS'
+                } catch { $receipt.cleanup_errors += "CERT_$store" }
+              }
+            } elseif ($certificateCreationStarted) { $receipt.cleanup_errors += 'CERT_CREATION_ID_UNKNOWN' }
+            if ($keyName -and $keyProvider) {
+              try { Require (-not [System.Security.Cryptography.CngKey]::Exists($keyName,$keyProvider,[System.Security.Cryptography.CngKeyOpenOptions]::UserKey)) 'CLEANUP_KEY_REMAINS' } catch { $receipt.cleanup_errors += 'KEY' }
+            } elseif ($certificateCreationStarted) { $receipt.cleanup_errors += 'KEY_ID_UNKNOWN' }
+            if ($createdDir) {
+              try {
+                foreach ($file in @($unsigned,$signed,$altered)) { if ($file -and (Test-Path -LiteralPath $file)) { Remove-Item -LiteralPath $file } }
+                Remove-Item -LiteralPath $root
+                Require (-not (Test-Path -LiteralPath $root)) 'CLEANUP_STAGE_REMAINS'
+              } catch { $receipt.cleanup_errors += 'STAGE' }
+            }
+            if ($checks.preconditions) {
+              foreach ($store in $stores) {
+                try { Require ((@(Get-ChildItem "Cert:\CurrentUser\$store" | ForEach-Object Thumbprint | Sort-Object) -join ';') -ceq $storeBaseline[$store]) 'STORE_BASELINE_CHANGED' } catch { $receipt.cleanup_errors += "STORE_$store" }
+              }
+            }
+            $receipt.policy_after = PolicyFingerprint
+            $checks.cleanup_and_policy_unchanged = $receipt.cleanup_errors.Count -eq 0 -and $receipt.policy_before -eq $receipt.policy_after
+            if ($checks.preconditions -and (Get-ExecutionPolicy) -ne 'RemoteSigned') { $checks.cleanup_and_policy_unchanged = $false }
+            if (-not $checks.cleanup_and_policy_unchanged) { $receipt.status = 'FAIL_CLEANUP_OR_POLICY' }
+            elseif ($receipt.status -eq 'PASS_CANDIDATE_Q1') { $receipt.status = 'PASS_Q1_BOUNDED' }
+            Write-Output ('TS_EE_Q1=' + ($receipt | ConvertTo-Json -Depth 6 -Compress))
+          }
+          if ($receipt.status -ne 'PASS_Q1_BOUNDED') { exit 1 }
