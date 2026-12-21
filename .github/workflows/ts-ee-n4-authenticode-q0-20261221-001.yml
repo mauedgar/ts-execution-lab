@@ -1,0 +1,52 @@
+name: TS EE N4 Q0 native Windows policy preflight (NONPRODUCT)
+on:
+  push:
+    branches: ['ee/n4-authenticode-q0-20261221-001']
+    paths: ['.github/workflows/ts-ee-n4-authenticode-q0-20261221-001.yml']
+permissions: {}
+jobs:
+  q0:
+    if: ${{ github.repository == 'mauedgar/ts-execution-lab' && github.ref == 'refs/heads/ee/n4-authenticode-q0-20261221-001' && github.run_attempt == 1 }}
+    runs-on: windows-2025
+    timeout-minutes: 3
+    steps:
+      - name: Observe effective policy without modification
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $effective = [string](Get-ExecutionPolicy)
+          $scopes = @(Get-ExecutionPolicy -List | ForEach-Object {
+            [ordered]@{ scope = [string]$_.Scope; policy = [string]$_.ExecutionPolicy }
+          })
+          $windows = [bool]$IsWindows
+          $runner = [string]$env:RUNNER_ENVIRONMENT
+          $isRemoteSigned = $effective -eq 'RemoteSigned'
+          $status = if ($windows -and $runner -eq 'github-hosted' -and $isRemoteSigned) {
+            'PASS_Q0_POLICY_PREFLIGHT'
+          } else {
+            'BLOCKED_Q0_BASELINE_OR_HOST'
+          }
+          $receipt = [ordered]@{
+            request = 'TS-EE-012-N4-AUTHENTICODE-Q0-20261221-001'
+            attempt = 'A001'
+            run_id = $env:GITHUB_RUN_ID
+            run_attempt = $env:GITHUB_RUN_ATTEMPT
+            commit = $env:GITHUB_SHA
+            ref = $env:GITHUB_REF
+            runner_environment = $runner
+            runner_os = $env:RUNNER_OS
+            image_os = $env:ImageOS
+            image_version = $env:ImageVersion
+            ps_version = [string]$PSVersionTable.PSVersion
+            ps_edition = $PSVersionTable.PSEdition
+            is_windows = $windows
+            effective_policy = $effective
+            policy_scopes = $scopes
+            status = $status
+            certificate_effect = 'NONE'
+            trust_effect = 'NONE'
+            policy_effect = 'NONE'
+            original_observer_effect = 'NONE'
+          }
+          Write-Output ('TS_EE_Q0=' + ($receipt | ConvertTo-Json -Depth 5 -Compress))
+          if ($status -ne 'PASS_Q0_POLICY_PREFLIGHT') { exit 1 }
